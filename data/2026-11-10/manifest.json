@@ -1,0 +1,785 @@
+{
+ "date": "2026-11-10",
+ "selected": 6,
+ "sources": {
+  "ar_boletin": {
+   "collected_at": "2026-12-04T23:34:34Z",
+   "collector_version": "0.2.0",
+   "gazette": "Boletín Oficial de la República Argentina, Primera Sección",
+   "government": "Argentina",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 247708,
+     "fetched_at": "2026-12-04T23:34:38Z",
+     "sha256": "3d77822aa14b659eb315473af1940912ba156f6865d8cd5df94bd700920baaf9",
+     "status": 200,
+     "url": "https://www.boletinoficial.gob.ar/seccion/primera/20261110"
+    }
+   ],
+   "status": "no items found"
+  },
+  "au_legislation": {
+   "collected_at": "2026-12-04T23:37:13Z",
+   "collector_version": "0.2.0",
+   "file": "au_legislation.jsonl",
+   "file_sha256": "67f29500669a796e413cd57682817e554b5d4c275d4ee65f3a9aae36df0313a0",
+   "gazette": "Federal Register of Legislation",
+   "government": "Australia",
+   "items": 3,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 982,
+     "fetched_at": "2026-12-04T23:37:13Z",
+     "sha256": "78a818964415ad6203baf969ca7e986e55d6e4c85b08c7304fc0bc1fdbace7a1",
+     "status": 200,
+     "url": "https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=200&$select=id,name,collection,makingDate,asMadeRegisteredAt&$orderby=asMadeRegisteredAt&$filter=asMadeRegisteredAt%20ge%202026-11-10T00%3A00%3A00%20and%20asMadeRegisteredAt%20lt%202026-11-11T00%3A00%3A00"
+    }
+   ],
+   "status": "collected"
+  },
+  "br_dou": {
+   "collected_at": "2026-12-04T23:34:34Z",
+   "collector_version": "0.2.0",
+   "gazette": "Diário Oficial da União, Seção 1",
+   "government": "Brazil",
+   "note": "robots.txt answered with status 403",
+   "requests": [],
+   "status": "refused"
+  },
+  "ca_gazette": {
+   "collected_at": "2026-12-04T23:34:26Z",
+   "collector_version": "0.2.0",
+   "gazette": "Canada Gazette, Parts I, II and III",
+   "government": "Canada",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 3741,
+     "fetched_at": "2026-12-04T23:34:26Z",
+     "sha256": "fac09fbd776f03ca74a2a6fbafe17f46caa346a89980ca75e44b1aca40dd9d02",
+     "status": 200,
+     "url": "https://gazette.gc.ca/rp-pr/p1/2026/2026-11-10/html/index-eng.html"
+    },
+    {
+     "bytes": 3741,
+     "fetched_at": "2026-12-04T23:34:28Z",
+     "sha256": "fac09fbd776f03ca74a2a6fbafe17f46caa346a89980ca75e44b1aca40dd9d02",
+     "status": 200,
+     "url": "https://gazette.gc.ca/rp-pr/p2/2026/2026-11-10/html/index-eng.html"
+    },
+    {
+     "bytes": 3741,
+     "fetched_at": "2026-12-04T23:34:29Z",
+     "sha256": "fac09fbd776f03ca74a2a6fbafe17f46caa346a89980ca75e44b1aca40dd9d02",
+     "status": 200,
+     "url": "https://gazette.gc.ca/rp-pr/p3/2026/2026-11-10/html/index-eng.html"
+    }
+   ],
+   "status": "no items found"
+  },
+  "ch_fedlex": {
+   "collected_at": "2026-12-04T23:34:40Z",
+   "collector_version": "0.2.0",
+   "file": "ch_fedlex.jsonl",
+   "file_sha256": "dac93b7c4f90536e20bff97e79c569cddd37e618e55bf9feecfaab0e77e42b2b",
+   "gazette": "Bundesblatt and Amtliche Sammlung des Bundesrechts",
+   "government": "Switzerland",
+   "items": 8,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 4457,
+     "fetched_at": "2026-12-04T23:34:40Z",
+     "sha256": "c005568c176a0a97d8b0826f786bcf7edfdad661a6397b9ddaee5ef3fe372bda",
+     "status": 200,
+     "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-10%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
+   "status": "collected"
+  },
+  "es_boe": {
+   "collected_at": "2026-12-04T23:34:39Z",
+   "collector_version": "0.2.0",
+   "file": "es_boe.jsonl",
+   "file_sha256": "98be291e8ccaad5ba84a122f2406d9f633c727685d9dace7e5b9b65c289086ce",
+   "gazette": "Boletín Oficial del Estado",
+   "government": "Spain",
+   "items": 259,
+   "marked": 2,
+   "requests": [
+    {
+     "bytes": 344669,
+     "fetched_at": "2026-12-04T23:34:39Z",
+     "sha256": "3092c3af8f95c672f2be9a58d35427f74aaaaf03c14764b9652ec5c0591c15fb",
+     "status": 200,
+     "url": "https://www.boe.es/datosabiertos/api/boe/sumario/20261110"
+    }
+   ],
+   "status": "collected"
+  },
+  "eu_official_journal": {
+   "collected_at": "2026-12-04T23:34:38Z",
+   "collector_version": "0.2.0",
+   "file": "eu_official_journal.jsonl",
+   "file_sha256": "cfddacc757334bfe2442297a68ddfcf5c054a488bf26ff96b251e4a1065770f3",
+   "gazette": "Official Journal of the European Union",
+   "government": "European Union",
+   "items": 23,
+   "marked": 1,
+   "requests": [
+    {
+     "bytes": 18480,
+     "fetched_at": "2026-12-04T23:34:39Z",
+     "sha256": "ba88bed813dea57842579ef2c966ec993761974471d37089970e421ff7867d75",
+     "status": 200,
+     "url": "https://publications.europa.eu/webapi/rdf/sparql?query=PREFIX+cdm%3A+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fontology%2Fcdm%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fcelex+%3Feli+%3Fcollection+%3Ftitle+%3Fworktitle+WHERE+%7B%0A++%3Fwork+cdm%3Aofficial-journal-act_date_publication+%222026-11-10%22%5E%5Exsd%3Adate+.%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_id_celex+%3Fcelex+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_eli+%3Feli+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aofficial-journal-act_part_of_collection_document+%3Fcollection+%7D%0A++OPTIONAL+%7B+%3Fexpression+cdm%3Aexpression_belongs_to_work+%3Fwork+%3B%0A+++++++++++++cdm%3Aexpression_uses_language+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fresource%2Fauthority%2Flanguage%2FENG%3E+%3B%0A+++++++++++++cdm%3Aexpression_title+%3Ftitle+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Awork_title+%3Fworktitle+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
+   "status": "collected"
+  },
+  "fr_jorf": {
+   "collected_at": "2026-12-04T23:34:39Z",
+   "collector_version": "0.2.0",
+   "file": "fr_jorf.jsonl",
+   "file_sha256": "038e4d1c0c09467cb99f81101de0997a18d9c9ebe5888103fe0ac0573b062347",
+   "gazette": "Journal officiel de la République française",
+   "government": "France",
+   "items": 48,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 9768,
+     "fetched_at": "2026-12-04T23:27:24Z",
+     "reused": true,
+     "sha256": "bb88de9f94ccb4b08094baefaa1797f352d7f6ee2a1bd1bd8d20620df1cc22a5",
+     "status": 200,
+     "url": "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+    },
+    {
+     "bytes": 91278,
+     "fetched_at": "2026-12-04T23:34:40Z",
+     "sha256": "4fa88802726445892614d3abe8d994c45e658e492da5bccfb550b46c2ecd37e3",
+     "status": 200,
+     "url": "https://echanges.dila.gouv.fr/OPENDATA/JORF/JORF_20261110-002231.tar.gz"
+    }
+   ],
+   "status": "collected"
+  },
+  "lu_legilux": {
+   "collected_at": "2026-12-04T23:34:40Z",
+   "collector_version": "0.2.0",
+   "file": "lu_legilux.jsonl",
+   "file_sha256": "a01bfaf95d72932d412c75310538df761b0b5aac0783d1b33ac04b42dfec0085",
+   "gazette": "Journal officiel du Grand-Duché de Luxembourg",
+   "government": "Luxembourg",
+   "items": 23,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 6541,
+     "fetched_at": "2026-12-04T23:34:41Z",
+     "sha256": "124996debdbf55ecf24b40e2447e5c3104cb196f64aa68c60ec3334593366601",
+     "status": 200,
+     "url": "https://data.legilux.public.lu/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-10%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
+   "status": "collected"
+  },
+  "mx_dof": {
+   "collected_at": "2026-12-04T23:34:29Z",
+   "collector_version": "0.2.0",
+   "file": "mx_dof.jsonl",
+   "file_sha256": "bc3b9c9ea4c976c713b46a4e2292627779b4658479f36a4e7d93290e77176b3b",
+   "gazette": "Diario Oficial de la Federación",
+   "government": "Mexico",
+   "items": 10,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 69880,
+     "fetched_at": "2026-12-04T23:34:30Z",
+     "sha256": "9b1fd1e458a1d062c74fdd60ae958a321afa1172d10cc6f7838da98853128a68",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=10&edicion=MAT"
+    },
+    {
+     "bytes": 46138,
+     "fetched_at": "2026-12-04T23:34:32Z",
+     "sha256": "b3655c956591983d3372382e2fa49d44126179e1b99164ec0404a31a398539fe",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=10&edicion=VES"
+    },
+    {
+     "bytes": 43538,
+     "fetched_at": "2026-12-04T23:34:34Z",
+     "sha256": "3095924edcb3700fc401cf2e78a57ae663beaa5fce86f4e34376f3f1b85780a7",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=10&edicion=EXT"
+    }
+   ],
+   "status": "collected"
+  },
+  "pl_journals": {
+   "collected_at": "2026-12-04T23:34:41Z",
+   "collector_version": "0.2.0",
+   "file": "pl_journals.jsonl",
+   "file_sha256": "bf922f496c899241c18d98fb30daf846bba952a821c6463e805a1bdbf2e25717",
+   "gazette": "Dziennik Ustaw and Monitor Polski",
+   "government": "Poland",
+   "items": 17,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 867328,
+     "fetched_at": "2026-12-04T23:27:33Z",
+     "reused": true,
+     "sha256": "1d1fcb86f2fe8d7d9c80729706f4627c5b880413506d0ef82fa92a2c02457e97",
+     "status": 200,
+     "url": "https://api.sejm.gov.pl/eli/acts/DU/2026"
+    },
+    {
+     "bytes": 600448,
+     "fetched_at": "2026-12-04T23:27:37Z",
+     "reused": true,
+     "sha256": "181ffcddc17e621fdeb9e248980612e52986c17f632325e81b2bf5e99cf3ea33",
+     "status": 200,
+     "url": "https://api.sejm.gov.pl/eli/acts/MP/2026"
+    }
+   ],
+   "status": "collected"
+  },
+  "uk_gazette": {
+   "collected_at": "2026-12-04T23:34:41Z",
+   "collector_version": "0.2.0",
+   "file": "uk_gazette.jsonl",
+   "file_sha256": "34604d7427c4fef48d09128af0b9ada3ea3344dde18fc686efcd3b2b2811a88a",
+   "gazette": "The Gazette, notices of the state and of public bodies",
+   "government": "United Kingdom",
+   "items": 10,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 201293,
+     "fetched_at": "2026-12-04T23:34:42Z",
+     "sha256": "88c617d8f161fe997fc0bb83c248697a94dbfd96f50d7428ce93e6f1cf8640b3",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=1"
+    },
+    {
+     "bytes": 200512,
+     "fetched_at": "2026-12-04T23:34:45Z",
+     "sha256": "18b2f32e081b82962f290a9def32aeb61ca8b5ffc39082a729271606ef2f6556",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=2"
+    },
+    {
+     "bytes": 200320,
+     "fetched_at": "2026-12-04T23:34:47Z",
+     "sha256": "e1a22670456d9b4f5289bc213d69850bdfe96d4cb43ec3010ba4a7c21d81ad22",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=3"
+    },
+    {
+     "bytes": 198823,
+     "fetched_at": "2026-12-04T23:34:50Z",
+     "sha256": "c3810921f3244ca336ace42faf9b4d67ec542b2bc91efb516e2e887ac718b5b3",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=4"
+    },
+    {
+     "bytes": 136698,
+     "fetched_at": "2026-12-04T23:34:52Z",
+     "sha256": "1d06c1f2f5b9a0867776aec44aac7865232a778e69d4ad541b2f7b630c523c35",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=5"
+    },
+    {
+     "bytes": 61446,
+     "fetched_at": "2026-12-04T23:34:55Z",
+     "sha256": "7327fb39b7779737716ac2f6b84165a2bc4cf4cd1867213d2b8bdf70b9a3096b",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=6"
+    },
+    {
+     "bytes": 61407,
+     "fetched_at": "2026-12-04T23:34:57Z",
+     "sha256": "9705c4de9f4c5e18ddff9463f661707f16b08c1809994668fe5613139ba29ab1",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=7"
+    },
+    {
+     "bytes": 61470,
+     "fetched_at": "2026-12-04T23:34:59Z",
+     "sha256": "13a540877b4d9a66e5766d60d7fe816c696135a36507c59814cbf262126dc6ad",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=8"
+    },
+    {
+     "bytes": 61373,
+     "fetched_at": "2026-12-04T23:35:02Z",
+     "sha256": "eadf135b3581635fc89994c561b7f583224c2b9a1b17a53d4ee22b207f778379",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=9"
+    },
+    {
+     "bytes": 61367,
+     "fetched_at": "2026-12-04T23:35:04Z",
+     "sha256": "8528d4c7f604a8fbc322b67452e886393d5c4dda8ceaae7c197053784b6fa76c",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=10"
+    },
+    {
+     "bytes": 61188,
+     "fetched_at": "2026-12-04T23:35:06Z",
+     "sha256": "62bcbb33cd4d0d522766c0415b983f6d2450d44226f164e80ee45c16434b5793",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=11"
+    },
+    {
+     "bytes": 61477,
+     "fetched_at": "2026-12-04T23:35:08Z",
+     "sha256": "4cd6e36c8ba610197fcffff4886aff299d738c6b336e73ca29da3b7c38015cff",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=12"
+    },
+    {
+     "bytes": 61287,
+     "fetched_at": "2026-12-04T23:35:10Z",
+     "sha256": "609cd23e29c420131cc6e2f3a97e047a2c9a382ec2bcf022ed14912d806ee1af",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=13"
+    },
+    {
+     "bytes": 61423,
+     "fetched_at": "2026-12-04T23:35:13Z",
+     "sha256": "4c87bfac762f6dfdcae83ac3ee1c173849d0d78d61a864577a4507b21a44cb6c",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=14"
+    },
+    {
+     "bytes": 61391,
+     "fetched_at": "2026-12-04T23:35:15Z",
+     "sha256": "f38adfc1b8049ae1560fa24133f94bbd0a95e2b37280651751c48802e9785b50",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=15"
+    },
+    {
+     "bytes": 61430,
+     "fetched_at": "2026-12-04T23:35:17Z",
+     "sha256": "6e094c7f24b610b961252aaccc41ee5e6fd985e787f54c146aea88d2d63e80ad",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=16"
+    },
+    {
+     "bytes": 61405,
+     "fetched_at": "2026-12-04T23:35:19Z",
+     "sha256": "7d8688c48e1b4e964c41259a8a614728e7dd9da56d4dfb7e2d9aa86f28a9c3f6",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=17"
+    },
+    {
+     "bytes": 61401,
+     "fetched_at": "2026-12-04T23:35:22Z",
+     "sha256": "6108edb1ed1ae7ac1a406b17c2185f2e018e5f0b8d4ce30139b7a543b1e4b079",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=18"
+    },
+    {
+     "bytes": 61407,
+     "fetched_at": "2026-12-04T23:35:24Z",
+     "sha256": "995e1834f3c69dd299a4b21ea39c63779cb62eeadf1bfde570ac644c6731a0d8",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=19"
+    },
+    {
+     "bytes": 61470,
+     "fetched_at": "2026-12-04T23:35:26Z",
+     "sha256": "45e17a7ba3fea67318911ea5d0f5e333c3af0a460fb23dd33f8d56528ce06370",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=20"
+    },
+    {
+     "bytes": 61410,
+     "fetched_at": "2026-12-04T23:35:28Z",
+     "sha256": "66f579233fe5dc5eff045ab1cc27353c0e39db394dceb62f880fd565c93939ec",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=21"
+    },
+    {
+     "bytes": 61362,
+     "fetched_at": "2026-12-04T23:35:30Z",
+     "sha256": "9326ec0d89080d5f06853ed4d345cfc569bc640057c995f86665f80cb393cf8a",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=22"
+    },
+    {
+     "bytes": 61414,
+     "fetched_at": "2026-12-04T23:35:32Z",
+     "sha256": "e24671b661e144efa479036f78298bb0730687a5f993e4d20b23d0d13a739d9f",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=23"
+    },
+    {
+     "bytes": 61404,
+     "fetched_at": "2026-12-04T23:35:35Z",
+     "sha256": "14bf819afb117416dfb55c0c5250533f34b3378ab108efe6967a98d6ec375694",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=24"
+    },
+    {
+     "bytes": 61408,
+     "fetched_at": "2026-12-04T23:35:37Z",
+     "sha256": "d4b2b8eead6d016da2e834513a363444fc0b4f6a7e8d42e12a3ddcd35fd6f238",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=25"
+    },
+    {
+     "bytes": 61410,
+     "fetched_at": "2026-12-04T23:35:39Z",
+     "sha256": "3555ba49ca110d6c868bb4f650efe51ea4312efef7d1a974e4c326bfdafeb179",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=26"
+    },
+    {
+     "bytes": 61463,
+     "fetched_at": "2026-12-04T23:35:41Z",
+     "sha256": "e2e8572567455b0b7102ecccd7ef3ea24646ba88f5db910de4204af5e91a8b7d",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=27"
+    },
+    {
+     "bytes": 61472,
+     "fetched_at": "2026-12-04T23:35:43Z",
+     "sha256": "752228c315f710f8cef7139e695e8445698e9540f37dc7a87e4dfee7577eee0c",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=28"
+    },
+    {
+     "bytes": 61372,
+     "fetched_at": "2026-12-04T23:35:46Z",
+     "sha256": "22247c7c1345a6038c547d0b8a8b7ae72d9345f99051ac7094b9387b1b637a15",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=29"
+    },
+    {
+     "bytes": 61361,
+     "fetched_at": "2026-12-04T23:35:48Z",
+     "sha256": "e92969738a8ae343e38e4cc7efb9b4de316e80f5b7c8a16baec3c51fd2993510",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=30"
+    },
+    {
+     "bytes": 61388,
+     "fetched_at": "2026-12-04T23:35:50Z",
+     "sha256": "c8f51d39642654bbfa599fae53ebb65be3c37af7f26de0ed4e4d482519f50e78",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=31"
+    },
+    {
+     "bytes": 61475,
+     "fetched_at": "2026-12-04T23:35:52Z",
+     "sha256": "63b3eed3cdd7dd0004c6888dc8523f9591d24ea98da7de2db68e0a71fb8734c2",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=32"
+    },
+    {
+     "bytes": 61443,
+     "fetched_at": "2026-12-04T23:35:55Z",
+     "sha256": "a48a416faa21cdeb1d7ff169daaf32a58d80ec990f7dec1891ccc5d61a4baefb",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=33"
+    },
+    {
+     "bytes": 61419,
+     "fetched_at": "2026-12-04T23:35:57Z",
+     "sha256": "a8d03f90f3220711532198520d72046d68eabd26b35fadf6463e2f9db110694f",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=34"
+    },
+    {
+     "bytes": 61496,
+     "fetched_at": "2026-12-04T23:35:59Z",
+     "sha256": "698351d23123feac2ebbf6f4c86b254c2eebf3e9d30e664ed36fd0366f28c591",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=35"
+    },
+    {
+     "bytes": 61471,
+     "fetched_at": "2026-12-04T23:36:01Z",
+     "sha256": "a00ef48489637d1ffcfefdd925a37a1a84902c38c4c76b6dc926a907d006cfca",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=36"
+    },
+    {
+     "bytes": 61375,
+     "fetched_at": "2026-12-04T23:36:04Z",
+     "sha256": "23c701ad3b9637d350fe5e886ded2eb1be9a2ac06f266523b22837bd78e0122e",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=37"
+    },
+    {
+     "bytes": 61372,
+     "fetched_at": "2026-12-04T23:36:06Z",
+     "sha256": "a7fdb7d1896fac53881d47ce2b3ba93b110ca91d5a9f447123d2469b72ab2fa0",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=38"
+    },
+    {
+     "bytes": 61464,
+     "fetched_at": "2026-12-04T23:36:08Z",
+     "sha256": "06da72f9a91b072257665ca035f5e1b6c7ff7558ec789045870c94a2508569c9",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=39"
+    },
+    {
+     "bytes": 61451,
+     "fetched_at": "2026-12-04T23:36:11Z",
+     "sha256": "9be2a91290be89b370bae57213ccae66490ef75665cd3670eb011cd242bbce52",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=40"
+    },
+    {
+     "bytes": 61421,
+     "fetched_at": "2026-12-04T23:36:13Z",
+     "sha256": "cbc537cca7e03bd051dac68a6ac50e251fbb93b763bbcec51a46b893ad23b205",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=41"
+    },
+    {
+     "bytes": 61444,
+     "fetched_at": "2026-12-04T23:36:15Z",
+     "sha256": "d650b004df0b54138497a606677144158a6ca07c565e28cdb0c3e568c8a9f4ef",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=42"
+    },
+    {
+     "bytes": 61469,
+     "fetched_at": "2026-12-04T23:36:17Z",
+     "sha256": "23521c0c5d0b322a18e07ee63768ba422891c6a8b939566e35885e672d4541d2",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=43"
+    },
+    {
+     "bytes": 61431,
+     "fetched_at": "2026-12-04T23:36:20Z",
+     "sha256": "6488a0d38287002510d0675d1b764777c4658f919a89adf5d53dba73556b0d88",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=44"
+    },
+    {
+     "bytes": 61395,
+     "fetched_at": "2026-12-04T23:36:22Z",
+     "sha256": "7436d5802bae3d4b2961b7d48c4db8f185276cfcf05ad7d9d821dd72624989c5",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=45"
+    },
+    {
+     "bytes": 61389,
+     "fetched_at": "2026-12-04T23:36:24Z",
+     "sha256": "d212c73af69ba7522f54fc6bde4028f168eb54f9e79f4a0cd3efaa74a947d04a",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=46"
+    },
+    {
+     "bytes": 61271,
+     "fetched_at": "2026-12-04T23:36:26Z",
+     "sha256": "6b82b041aab51336b1813a34fca1defce05cb9772d73f0ce4b007b3f165a840f",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=47"
+    },
+    {
+     "bytes": 61456,
+     "fetched_at": "2026-12-04T23:36:28Z",
+     "sha256": "f5f11d41e7da30bbac09a733600403b7a0f3cd193d3bb113d11703f545cf76bb",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=48"
+    },
+    {
+     "bytes": 61404,
+     "fetched_at": "2026-12-04T23:36:31Z",
+     "sha256": "b829a77bf60b19cc2026f86de023a2c89ded5ab4fc3c4d4e7d0d5d84bd8d5285",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=49"
+    },
+    {
+     "bytes": 61376,
+     "fetched_at": "2026-12-04T23:36:33Z",
+     "sha256": "f4262aacd6d5e120cf8bcc01b2066e9cfdc0f08e15d0804bf806be2f9e416545",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=50"
+    },
+    {
+     "bytes": 61408,
+     "fetched_at": "2026-12-04T23:36:35Z",
+     "sha256": "f639dbdf1deb306ee31a0face4cbeee0fb31873627c70629d1dcf6f77dcee0ba",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=51"
+    },
+    {
+     "bytes": 61437,
+     "fetched_at": "2026-12-04T23:36:37Z",
+     "sha256": "ef48a3f188c55a3ee2344edf6eb6205116321f2d06ef4924cf2f3295db7e3e15",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=52"
+    },
+    {
+     "bytes": 61413,
+     "fetched_at": "2026-12-04T23:36:40Z",
+     "sha256": "8af5f1fb69b3a77aff33a292f582012167001bb189bc5eff8bb3cc300752119b",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=53"
+    },
+    {
+     "bytes": 61423,
+     "fetched_at": "2026-12-04T23:36:42Z",
+     "sha256": "7f134e2e747116cf0a43f2594e34fc57c86cd5b70cf1f067c5b9a7307ae473f4",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=54"
+    },
+    {
+     "bytes": 61487,
+     "fetched_at": "2026-12-04T23:36:44Z",
+     "sha256": "940ff57721194f547c6e4302586362a503842efd2b5c416d0f81a393f51cf129",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=55"
+    },
+    {
+     "bytes": 61445,
+     "fetched_at": "2026-12-04T23:36:46Z",
+     "sha256": "8d5689900f3fdb0fa3900adc9494e0840737ee3eba588a31a019bc45159acd8b",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=56"
+    },
+    {
+     "bytes": 61384,
+     "fetched_at": "2026-12-04T23:36:48Z",
+     "sha256": "2196078cf98a2d5985e69ccd2333b740d8238d77d1cb5a97706ef7e663219673",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=57"
+    },
+    {
+     "bytes": 61201,
+     "fetched_at": "2026-12-04T23:36:51Z",
+     "sha256": "e7f1bcaacb523fc27f88f5e5bd190bf72bb3eefa409be61a2362fb967d4a3f8d",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=58"
+    },
+    {
+     "bytes": 61427,
+     "fetched_at": "2026-12-04T23:36:53Z",
+     "sha256": "562b483687b5b3b8eaa8311a9c098b664b3a8fcd11c1abf34e1bd5604f1c6285",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=59"
+    },
+    {
+     "bytes": 61425,
+     "fetched_at": "2026-12-04T23:36:55Z",
+     "sha256": "ab2684e9689394ce8309a0ee2f3f7efcadfcdb08e630450fa04a899eff368f29",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=60"
+    },
+    {
+     "bytes": 61431,
+     "fetched_at": "2026-12-04T23:36:57Z",
+     "sha256": "d4fc16a7628fe6cb4c2a00b6907c9b603487f2961d0efc4cbefaca84a0f59325",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=61"
+    },
+    {
+     "bytes": 61489,
+     "fetched_at": "2026-12-04T23:37:00Z",
+     "sha256": "292a2f6e9bb30e5b162879019d9096ef369705ddccee6403704ddf84e5aba16b",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=62"
+    },
+    {
+     "bytes": 61453,
+     "fetched_at": "2026-12-04T23:37:02Z",
+     "sha256": "a7f640bfbf6a31172aecde681593e6d2a81b54128dc288f8b0e85c40d3afc05d",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=63"
+    },
+    {
+     "bytes": 61413,
+     "fetched_at": "2026-12-04T23:37:04Z",
+     "sha256": "3b6b101953db680b037e2fdd4c317cd51988940f47dc339afc45e849b8b73e81",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=64"
+    },
+    {
+     "bytes": 61364,
+     "fetched_at": "2026-12-04T23:37:07Z",
+     "sha256": "fb943c6eecaeebc5ee02c63b4ee72b0368d52608ec0536c6cd2554104fc2cc55",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=65"
+    },
+    {
+     "bytes": 61403,
+     "fetched_at": "2026-12-04T23:37:09Z",
+     "sha256": "49e6810dae0c304d419b39e2c7bac178a27927154ed95c2a5fc7686b9597e861",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=66"
+    },
+    {
+     "bytes": 61424,
+     "fetched_at": "2026-12-04T23:37:11Z",
+     "sha256": "8d572e46b6192b456092afe016ec5c0f6f90a8a4eafc14526242716f067e0a8e",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=67"
+    },
+    {
+     "bytes": 24197,
+     "fetched_at": "2026-12-04T23:37:13Z",
+     "sha256": "b3592dd6982febc52afedb4dfc5029406e76c58b709d6b3da260153ca4b7ca09",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-10&end-publish-date=2026-11-10&results-page-size=100&results-page=68"
+    }
+   ],
+   "status": "collected"
+  },
+  "uk_legislation": {
+   "collected_at": "2026-12-04T23:34:41Z",
+   "collector_version": "0.2.0",
+   "file": "uk_legislation.jsonl",
+   "file_sha256": "83541be43a2b2aea3c9761fe438273ec27711099c1570ca04776697ca386faef",
+   "gazette": "legislation.gov.uk, new legislation",
+   "government": "United Kingdom",
+   "items": 7,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 15053,
+     "fetched_at": "2026-12-04T23:34:41Z",
+     "sha256": "964e42f5ddbc5dd7b422cbc6bf1183e62c375c0e49ae289c62f16649f62964e5",
+     "status": 200,
+     "url": "https://www.legislation.gov.uk/new/2026-11-10/data.feed"
+    }
+   ],
+   "status": "collected"
+  },
+  "us_federal_register": {
+   "collected_at": "2026-12-04T23:34:26Z",
+   "collector_version": "0.2.0",
+   "file": "us_federal_register.jsonl",
+   "file_sha256": "6e8239e53d44a8406b819566faf23d6b41ebd1151555840ffb35c37b9767d086",
+   "gazette": "Federal Register",
+   "government": "United States federal government",
+   "items": 108,
+   "marked": 3,
+   "requests": [
+    {
+     "bytes": 131664,
+     "fetched_at": "2026-12-04T23:34:26Z",
+     "sha256": "cd04672a9b6c1e9ec2b93f3294a2cd8feb77236a3203cfe56383a3f34ce2a646",
+     "status": 200,
+     "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=1000&order=oldest&conditions%5Bpublication_date%5D%5Bis%5D=2026-11-10&fields%5B%5D=document_number&fields%5B%5D=title&fields%5B%5D=type&fields%5B%5D=abstract&fields%5B%5D=html_url&fields%5B%5D=pdf_url&fields%5B%5D=agencies"
+    }
+   ],
+   "status": "collected"
+  }
+ }
+}
