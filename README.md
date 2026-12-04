@@ -53,8 +53,6 @@ Every day from November 1 to November 21, 2026 is collected: 9,894 records from 
 | `uk_gazette` | 16 | 330 |
 | `au_legislation` | 16 | 130 |
 
-`data/summary.csv` always holds the current counts for every date.
-
 ## What it writes
 
 ```
