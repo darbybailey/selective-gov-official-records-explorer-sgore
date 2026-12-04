@@ -1,15 +1,24 @@
 name: Collect official gazette indexes
 
-# Two ways to start a collection:
-# 1. In the Actions tab, choose this workflow, press "Run workflow" and type the dates.
-# 2. On a branch whose name starts with claude/, change requests/dates.txt or the collector itself.
+# Three ways a collection starts:
+# 1. Every day at 11:23 UTC, for the two days before. This works once this file is on the main branch.
+# 2. In the Actions tab: choose this workflow, press "Run workflow" and type the dates.
+# 3. On a branch whose name starts with claude/: change requests/dates.txt or the collector itself.
 
 on:
+  schedule:
+    - cron: "23 11 * * *"
   workflow_dispatch:
     inputs:
       dates:
-        description: "Dates to collect, as YYYY-MM-DD separated by commas"
-        required: true
+        description: "Dates to collect, as YYYY-MM-DD separated by commas (or use the two boxes below)"
+        required: false
+      first_date:
+        description: "First date of a range, YYYY-MM-DD"
+        required: false
+      last_date:
+        description: "Last date of a range, YYYY-MM-DD"
+        required: false
       sources:
         description: "Source names separated by commas (leave blank for all)"
         required: false
@@ -30,7 +39,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,14 +49,24 @@ jobs:
         run: python -m unittest discover -s tests
       - name: Collect
         env:
+          EVENT: ${{ github.event_name }}
           DATES: ${{ github.event.inputs.dates }}
+          FIRST: ${{ github.event.inputs.first_date }}
+          LAST: ${{ github.event.inputs.last_date }}
           SOURCES: ${{ github.event.inputs.sources }}
         run: |
-          if [ -z "$DATES" ]; then
+          if [ "$EVENT" = "schedule" ]; then
+            DATES="$(date -u -d '2 days ago' +%F),$(date -u -d '1 day ago' +%F)"
+          elif [ -z "$DATES" ] && [ -z "$FIRST" ]; then
             DATES="$(grep -v '^#' requests/dates.txt | tr '\n' ',')"
           fi
-          python -m sgore.collect --dates "$DATES" --sources "$SOURCES" --out data
+          if [ -n "$FIRST" ]; then
+            python -m sgore.collect --dates "$DATES" --from "$FIRST" --to "${LAST:-$FIRST}" --sources "$SOURCES" --out data
+          else
+            python -m sgore.collect --dates "$DATES" --sources "$SOURCES" --out data
+          fi
       - name: Commit what was collected
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

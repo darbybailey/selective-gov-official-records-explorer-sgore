@@ -1,7 +1,9 @@
 """Checks that run without the internet. Each source reader is given a small made-up answer."""
+import io
 import json
 import os
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -18,7 +20,7 @@ class FakeReader:
         self.answers = answers
         self.log = []
 
-    def get(self, url, headers=None):
+    def get(self, url, headers=None, reuse=False):
         for start, answer in self.answers.items():
             if url.startswith(start):
                 status, body = answer
@@ -26,6 +28,17 @@ class FakeReader:
                 self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": core.sha256(body), "fetched_at": "t"})
                 return status, body
         return 404, b""
+
+
+def tar_of(files):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
 
 
 class Records(unittest.TestCase):
@@ -36,6 +49,12 @@ class Records(unittest.TestCase):
         self.assertNotEqual(one["record_sha256"], core.record(source="x", title="Another")["record_sha256"])
         with self.assertRaises(KeyError):
             core.record(nonsense="x")
+
+    def test_pages_in_three_encodings_are_read(self):
+        self.assertEqual(core.decode("Diário Oficial da União".encode("utf-8")), "Diário Oficial da União")
+        self.assertEqual(core.decode("Secretaría de Economía".encode("cp1252")), "Secretaría de Economía")
+        mixed = "Health Canada’s fee".encode("utf-8") + b" and a stray \x92 byte"
+        self.assertEqual(core.decode(mixed), "Health Canada’s fee and a stray ’ byte")
 
 
 class Robots(unittest.TestCase):
@@ -57,6 +76,15 @@ class Robots(unittest.TestCase):
         for status in (403, 503):
             with self.assertRaises(core.Refused):
                 self.reader(status, "").get("https://example.gov/x")
+
+    def test_an_answer_can_be_used_again_within_one_run(self):
+        reader = core.Reader(delay=0)
+        asked = []
+        reader._open = lambda url, headers=None: (asked.append(url), (200, b"" if url.endswith("/robots.txt") else b"a yearly list"))[1]
+        for _ in range(3):
+            self.assertEqual(reader.get("https://example.gov/year/2026", reuse=True), (200, b"a yearly list"))
+        self.assertEqual(asked.count("https://example.gov/year/2026"), 1)
+        self.assertEqual([entry.get("reused", False) for entry in reader.log], [False, True, True])
 
 
 class Sources(unittest.TestCase):
@@ -100,27 +128,65 @@ class Sources(unittest.TestCase):
                 '<entry><id>http://www.legislation.gov.uk/id/uksi/2026/1200</id><title>The Example Regulations 2026</title>'
                 '<link rel="self" href="http://www.legislation.gov.uk/id/uksi/2026/1200"/>'
                 '<link href="http://www.legislation.gov.uk/uksi/2026/1200/made"/>'
-                '<ukm:DocumentMainType Value="UnitedKingdomStatutoryInstrument"/><summary>About steel.</summary></entry></feed>')
+                '<ukm:DocumentMainType Value="UnitedKingdomStatutoryInstrument"/><summary>About steel.</summary></entry>'
+                '<entry><id>http://www.legislation.gov.uk/id/wsi/2026/137</id>'
+                '<title type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><span>The Example (Wales) Order 2026</span> / <span>Gorchymyn Enghraifft 2026</span></div></title>'
+                '<link href="http://www.legislation.gov.uk/wsi/2026/137/made"/></entry></feed>')
         found = sources.uk_legislation(FakeReader({"https://www.legislation.gov.uk/new/": (200, feed)}), "2026-11-20")
-        self.assertEqual(len(found), 1)
+        self.assertEqual(len(found), 2)
         self.assertEqual(found[0]["official_link"], "http://www.legislation.gov.uk/uksi/2026/1200/made")
         self.assertEqual(found[0]["type"], "UnitedKingdomStatutoryInstrument")
+        self.assertEqual(found[1]["title"], "The Example (Wales) Order 2026 / Gorchymyn Enghraifft 2026")
 
-    def test_canada_keeps_links_inside_the_issue(self):
-        page = ('<h2>Commissions</h2><a href="commis-eng.html#cs1">Heavy plate</a><a href="index-fra.html">Français</a>'
-                '<a href="https://www.canada.ca/">Canada.ca</a><a href="commis-eng.html#cs1">Heavy plate</a>')
-        reader = FakeReader({"https://gazette.gc.ca/rp-pr/p1/": (200, page)})
-        found = sources.ca_gazette(reader, "2026-11-21")
-        self.assertEqual([(r["title"], r["section"], r["native_id"]) for r in found], [("Heavy plate", "Commissions", "commis-eng.html#cs1")])
+    def test_the_gazette_leaves_out_insolvency_and_private_persons(self):
+        def page(entries, total):
+            return json.dumps({"f:total": str(total), "entry": entries})
 
-    def test_mexico_reads_note_links(self):
-        page = ('<td class="subtitle_azul">SECRETARIA DE ECONOMIA</td>'
-                '<a href="/nota_detalle.php?codigo=5804508&fecha=20/11/2026">Acuerdo por el que se da a conocer la Decisión No. 11</a>'
-                '<a href="/nota_detalle.php?codigo=5804508&fecha=20/11/2026">Acuerdo repetido</a><a href="/index.php">Inicio</a>')
-        found = sources.mx_dof(FakeReader({"https://www.dof.gob.mx/index_111.php": (200, page)}), "2026-11-20")
-        self.assertEqual(len(found), 1)
-        self.assertEqual(found[0]["native_id"], "5804508")
-        self.assertEqual(found[0]["issuing_body"], "SECRETARIA DE ECONOMIA")
+        def notice(number, code, term, title):
+            return {"id": "https://www.thegazette.co.uk/id/notice/%d" % number, "f:notice-code": code, "title": title,
+                    "category": {"@term": term}, "content": "<div>private words that are not stored</div>"}
+
+        base = "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page="
+        first = [notice(1, "1104", "Honours and Awards", "Central Chancery of the Orders of Knighthood"),
+                 notice(2, "2503", "Bankruptcy Orders", "A private person")] + [notice(n, "2903", "Deceased Estates", "A private person") for n in range(3, 101)]
+        reader = FakeReader({base + "1": (200, page(first, 101)), base + "2": (200, page(notice(101, "1501", "Road Traffic Acts", "A road order"), 101))})
+        found = sources.uk_gazette(reader, "2026-11-20")
+        self.assertEqual([(r["native_id"], r["type"]) for r in found], [("1", "Honours and Awards"), ("101", "Road Traffic Acts")])
+        self.assertEqual(found[0]["official_link"], "https://www.thegazette.co.uk/notice/1")
+        self.assertEqual(found[0]["summary"], "")
+        self.assertEqual(len(reader.log), 2)
+
+    def test_canada_reads_the_headings_above_each_notice(self):
+        page = ('<h1>Canada Gazette, Part I, Volume 160, Number 47:&nbsp;Index</h1>'
+                '<h2><a href="./commis-eng.html">Commissions</a></h2><h3>Canada Border Services Agency</h3><h4>Special&nbsp;Import Measures Act</h4>'
+                '<ul><li><a href="./commis-eng.html#cs1">Paperboard cups &mdash; Decision</a></li></ul>'
+                '<h3>Canadian International Trade Tribunal</h3><h4>Expiry review RR-2025-007</h4>'
+                '<ul><li><a href="./commis-eng.html#cs3">Heavy plate</a></li><li><a href="./commis-eng.html#cs3">Heavy plate</a></li></ul>'
+                '<h2>Supplements</h2><h3>Environment, Dept. of the</h3><a href="./sup1-eng.html">Notice with respect to guidelines</a>'
+                '<a href="index-fra.html">Français</a><a href="https://www.canada.ca/">Canada.ca</a>')
+        found = sources.ca_gazette(FakeReader({"https://gazette.gc.ca/rp-pr/p1/": (200, page)}), "2026-11-21")
+        self.assertEqual([r["native_id"] for r in found], ["commis-eng.html#cs1", "commis-eng.html#cs3", "sup1-eng.html"])
+        self.assertEqual((found[0]["section"], found[0]["issuing_body"], found[0]["type"]),
+                         ("Commissions", "Canada Border Services Agency", "Special Import Measures Act"))
+        self.assertEqual(found[0]["issue"], "Canada Gazette, Part I, Volume 160, Number 47")
+        self.assertEqual(found[1]["issuing_body"], "Canadian International Trade Tribunal")
+        self.assertEqual((found[2]["section"], found[2]["type"]), ("Supplements", ""))
+
+    def test_mexico_reads_each_edition_and_checks_the_date(self):
+        morning = ('<td class="subtitle_azul">&nbsp;SECRETARIA DE ECONOMIA <a href="/nota_to_doc.php?codnota=1"><img/></a></td>'
+                   '<a href="/nota_detalle.php?codigo=5804508&amp;fecha=20/11/2026">Acuerdo por el que se da a conocer la Decisión No. 11</a>'
+                   '<a href="/nota_detalle.php?codigo=5804508&amp;fecha=20/11/2026">Acuerdo repetido</a><a href="/index.php">Inicio</a>'
+                   '<a href="/nota_detalle.php?codigo=5804400&amp;fecha=19/11/2026">Nota de otro día</a>')
+        evening = ('<td class="subtitle_azul">SECRETARIA DE HACIENDA Y CREDITO PUBLICO</td>'
+                   '<a href="/nota_detalle.php?codigo=5804577&amp;fecha=20/11/2026">Acuerdo de la tarde</a>')
+        start = "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20&edicion="
+        found = sources.mx_dof(FakeReader({start + "MAT": (200, morning), start + "VES": (200, evening)}), "2026-11-20")
+        self.assertEqual([(r["native_id"], r["issue"], r["issuing_body"]) for r in found],
+                         [("5804508", "Edición matutina", "SECRETARIA DE ECONOMIA"),
+                          ("5804577", "Edición vespertina", "SECRETARIA DE HACIENDA Y CREDITO PUBLICO")])
+        self.assertEqual(found[0]["official_link"], "https://dof.gob.mx/nota_detalle.php?codigo=5804508&fecha=20/11/2026")
+        with self.assertRaises(IOError):
+            sources.mx_dof(FakeReader({}), "2026-11-20")
 
     def test_brazil_reads_the_list_inside_the_page(self):
         page = '<html><script id="params" type="application/json">%s</script></html>' % json.dumps({"jsonArray": [
@@ -131,17 +197,98 @@ class Sources(unittest.TestCase):
         with self.assertRaises(IOError):
             sources.br_dou(FakeReader({"https://www.in.gov.br/leiturajornal": (200, "<html></html>")}), "2026-11-13")
 
+    def test_argentina_reads_the_first_section(self):
+        page = ('<h5 class="seccion-rubro text-white">DECRETOS </h5>'
+                '<a href="/detalleAviso/primera/350606/20261120" onclick="x()"> <div class="linea-aviso"> <p class="item">MINISTERIO DE ECONOM&Iacute;A </p>'
+                '<p class="item-detalle"><small>Decreto 1403/2026</small></p></div></a>'
+                '<h5 class="seccion-rubro">RESOLUCIONES </h5><a href="/detalleAviso/primera/350613/20261120?anexos=1"></a>'
+                '<a href="/detalleAviso/primera/350613/20261120"><div><p class="item">CORTE SUPREMA </p><p>Resolución 2989/2026</p></div></a>'
+                '<a href="/detalleAviso/primera/350000/20261119"><div><p class="item">OTRO DÍA</p></div></a>')
+        found = sources.ar_boletin(FakeReader({"https://www.boletinoficial.gob.ar/seccion/primera/20261120": (200, page)}), "2026-11-20")
+        self.assertEqual([(r["native_id"], r["section"], r["issuing_body"]) for r in found],
+                         [("350606", "DECRETOS", "MINISTERIO DE ECONOMÍA"), ("350613", "RESOLUCIONES", "CORTE SUPREMA")])
+        self.assertEqual(found[0]["title"], "MINISTERIO DE ECONOMÍA Decreto 1403/2026")
+        self.assertEqual(found[1]["official_link"], "https://www.boletinoficial.gob.ar/detalleAviso/primera/350613/20261120")
+
     def test_european_union_rows(self):
-        rows = {"results": {"bindings": [{"celex": {"value": "32026R2560"}, "title": {"value": "Commission Implementing Regulation"}},
-                                         {"celex": {"value": "32026R2560"}, "title": {"value": "Repeated"}}]}}
-        found = sources.eu_official_journal(FakeReader({"https://publications.europa.eu/": (200, json.dumps(rows))}), "2026-11-20")
-        self.assertEqual(len(found), 1)
-        self.assertTrue(found[0]["official_link"].endswith("CELEX:32026R2560"))
+        table = ('"celex","eli","collection","title","worktitle"\n'
+                 '"32026R2560","http://data.europa.eu/eli/reg_impl/2026/2560/oj","http://publications.europa.eu/resource/authority/document-collection/OJ-L",'
+                 '"Commission Implementing Regulation (EU) 2026/2560 on tariff quotas, for rice","COMMISSION IMPLEMENTING REGULATION"\n'
+                 '"32026R2560","http://data.europa.eu/eli/reg_impl/2026/2560/oj","http://publications.europa.eu/resource/authority/document-collection/OJ-L",'
+                 '"Commission Implementing Regulation (EU) 2026/2560 on tariff quotas, for rice","Another work title"\n'
+                 '"32023R1230R(06)","http://data.europa.eu/eli/reg/2023/1230/corrigendum/2026-11-20/oj","http://publications.europa.eu/resource/authority/document-collection/OJ-L",,"Regulation on machinery"\n'
+                 ',"http://data.europa.eu/eli/C/2026/6155/oj","http://publications.europa.eu/resource/authority/document-collection/OJ-C","A notice",\n')
+        found = sources.eu_official_journal(FakeReader({"https://publications.europa.eu/": (200, table)}), "2026-11-20")
+        self.assertEqual([r["native_id"] for r in found], ["32023R1230R(06)", "32026R2560", "http://data.europa.eu/eli/C/2026/6155/oj"])
+        self.assertEqual(found[0]["title"], "Regulation on machinery")
+        self.assertEqual(found[1]["title"], "Commission Implementing Regulation (EU) 2026/2560 on tariff quotas, for rice")
+        self.assertTrue(found[1]["official_link"].endswith("CELEX:32026R2560"))
+        self.assertEqual(found[1]["document_link"], "http://data.europa.eu/eli/reg_impl/2026/2560/oj")
+        self.assertEqual((found[1]["section"], found[2]["section"]), ("L series (legislation)", "C series (information and notices)"))
+        self.assertEqual(found[2]["official_link"], "http://data.europa.eu/eli/C/2026/6155/oj")
+        with self.assertRaises(IOError):
+            sources.eu_official_journal(FakeReader({"https://publications.europa.eu/": (200, "<html>an error page</html>")}), "2026-11-20")
+
+    def test_france_reads_the_issue_inside_the_archive(self):
+        issue = ('<?xml version="1.0" encoding="UTF-8"?><JO><META><META_COMMUN><ID>JORFCONT000055111379</ID></META_COMMUN><META_SPEC><META_CONTENEUR>'
+                 '<TITRE>JORF n°0271 du 20 novembre 2026</TITRE><NUM>0271</NUM><DATE_PUBLI>2026-11-20</DATE_PUBLI></META_CONTENEUR></META_SPEC></META>'
+                 '<STRUCTURE_TXT><TM niv="1"><TITRE_TM>Journal officiel "Lois et Décrets"</TITRE_TM><TM niv="2"><TITRE_TM>Décrets, arrêtés, circulaires</TITRE_TM>'
+                 '<TM niv="3"><TITRE_TM>Textes généraux</TITRE_TM><TM niv="4"><TITRE_TM>Ministère de l\'intérieur</TITRE_TM>'
+                 '<LIEN_TXT idtxt="JORFTEXT000055111384" titretxt="Décret n° 2026-1060 du 17 novembre 2026 relatif aux échanges"/></TM></TM></TM>'
+                 '<TM niv="2"><TITRE_TM>LOIS</TITRE_TM><LIEN_TXT idtxt="JORFTEXT000055111001" titretxt="LOI n° 2026-900"/></TM></TM></STRUCTURE_TXT></JO>')
+        older = issue.replace("2026-11-20", "2026-10-25").replace("JORFTEXT000055111384", "JORFTEXT000050000001")
+        text = ('<TEXTELR><META><META_COMMUN><ID>JORFTEXT000055111384</ID><ID_ELI>https://www.legifrance.gouv.fr/eli/decret/2026/11/17/INTV2618062D/jo/texte</ID_ELI>'
+                '<NATURE>DECRET</NATURE></META_COMMUN></META></TEXTELR>')
+        archive = tar_of({"20261120-004838/jorf/global/conteneur/JORF/CONT/00/JORFCONT000055111379.xml": issue,
+                          "20261120-004838/jorf/global/conteneur/JORF/CONT/00/JORFCONT000055013169.xml": older,
+                          "20261120-004838/jorf/global/texte/struct/JORF/TEXT/00/JORFTEXT000055111384.xml": text})
+        folder = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+        listing = '<a href="JORF_20261119-214726.tar.gz">x</a><a href="JORF_20261120-004838.tar.gz">x</a><a href="JORF_20261120-222218.tar.gz">x</a>'
+        reader = FakeReader({folder + "JORF_20261120-004838.tar.gz": (200, archive), folder + "JORF_": (500, ""), folder: (200, listing)})
+        found = sources.fr_jorf(reader, "2026-11-20")
+        self.assertEqual([r["native_id"] for r in found], ["JORFTEXT000055111384", "JORFTEXT000055111001"])
+        self.assertEqual((found[0]["section"], found[0]["issuing_body"], found[0]["type"]),
+                         ("Décrets, arrêtés, circulaires / Textes généraux", "Ministère de l'intérieur", "DECRET"))
+        self.assertEqual(found[0]["issue"], "JORF n°0271 du 20 novembre 2026")
+        self.assertEqual(found[0]["official_link"], "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000055111384")
+        self.assertTrue(found[0]["document_link"].endswith("INTV2618062D/jo/texte"))
+        self.assertEqual((found[1]["section"], found[1]["issuing_body"]), ("LOIS", ""))
+        self.assertEqual(len(reader.log), 2)  # the second file of the day is not opened
+        self.assertEqual(sources.fr_jorf(FakeReader({folder: (200, listing)}), "2026-11-23"), [])
+
+    def test_switzerland_and_luxembourg_acts(self):
+        swiss = ('"act","lang","title"\n'
+                 '"https://fedlex.data.admin.ch/eli/fga/2026/3035","http://publications.europa.eu/resource/authority/language/FRA","Arrêté fédéral"\n'
+                 '"https://fedlex.data.admin.ch/eli/fga/2026/3035","http://publications.europa.eu/resource/authority/language/DEU","Bundesbeschluss über Stahl"\n'
+                 '"https://fedlex.data.admin.ch/eli/oc/2026/701","http://publications.europa.eu/resource/authority/language/ITA","Ordinanza"\n')
+        found = sources.ch_fedlex(FakeReader({"https://fedlex.data.admin.ch/sparqlendpoint": (200, swiss)}), "2026-11-20")
+        self.assertEqual([(r["native_id"], r["title"]) for r in found], [("fga/2026/3035", "Bundesbeschluss über Stahl"), ("oc/2026/701", "Ordinanza")])
+        self.assertEqual(found[0]["official_link"], "https://www.fedlex.admin.ch/eli/fga/2026/3035/de")
+        self.assertTrue(found[0]["gazette"].startswith("Bundesblatt"))
+        self.assertTrue(found[1]["gazette"].startswith("Amtliche Sammlung"))
+        luxembourg = ('"act","lang","title"\n'
+                      '"http://data.legilux.public.lu/eli/etat/leg/loi/2026/11/12/a559/jo","http://publications.europa.eu/resource/authority/language/FRA","Loi du 12 novembre 2026.\\n"\n'
+                      '"http://data.legilux.public.lu/eli/etat/adm/pa/2026/11/17/b5117/jo",,\n')
+        found = sources.lu_legilux(FakeReader({"https://data.legilux.public.lu/sparqlendpoint": (200, luxembourg)}), "2026-11-20")
+        self.assertEqual([(r["gazette"][-10:], r["title"]) for r in found], [("Mémorial B", ""), ("Mémorial A", "Loi du 12 novembre 2026.")])
+        self.assertEqual(found[1]["official_link"], "https://legilux.public.lu/eli/etat/leg/loi/2026/11/12/a559/jo")
+
+    def test_australia_reads_titles_registered_on_the_day(self):
+        first = {"@odata.count": 3, "value": [
+            {"id": "F2026N00849", "name": "Health Insurance Notifiable Instrument 2026", "collection": "NotifiableInstrument"},
+            {"id": "C2026G00738", "name": "Declaration of Security Regulated Port", "collection": "Gazette"}]}
+        second = {"@odata.count": 3, "value": [{"id": "F2026L01500", "name": "Customs Tariff Amendment", "collection": "LegislativeInstrument"}]}
+        start = "https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=200&$"
+        reader = FakeReader({start + "skip=2": (200, json.dumps(second)), start + "select": (200, json.dumps(first))})
+        found = sources.au_legislation(reader, "2026-11-20")
+        self.assertEqual([r["native_id"] for r in found], ["F2026N00849", "C2026G00738", "F2026L01500"])
+        self.assertEqual(found[1]["official_link"], "https://www.legislation.gov.au/C2026G00738/asmade/text")
+        self.assertIn("asMadeRegisteredAt%20ge%202026-11-20T00%3A00%3A00%20and%20asMadeRegisteredAt%20lt%202026-11-21T00%3A00%3A00", reader.log[0]["url"])
 
 
 class Marks(unittest.TestCase):
-    def mark(self, title, region="Europe"):
-        return marks({"title": title, "summary": "", "region": region})
+    def mark(self, title, region="Europe", kind=""):
+        return marks({"title": title, "summary": "", "type": kind, "region": region})
 
     def test_marks(self):
         self.assertIn("materials_or_structures", self.mark("Derecho antidumping sobre aceros planos"))
@@ -153,8 +300,34 @@ class Marks(unittest.TestCase):
         self.assertEqual(self.mark("United States tariff on steel", region="United States"), ["trade_measure", "materials_or_structures"])
         self.assertEqual(self.mark("Nombramiento de un notario"), [])
 
+    def test_new_york_is_not_counted_where_an_agreement_was_made(self):
+        self.assertEqual(self.mark("Acuerdo con la Entidad de las Naciones Unidas, hecho en Nueva York el 3 de mayo"), [])
+        self.assertEqual(self.mark("Convention done at New York on 3 May"), [])
+        self.assertEqual(self.mark("Convenio con la Universidad de Nueva York"), ["names_a_us_state"])
+
+    def test_the_type_line_is_read_too(self):
+        self.assertEqual(self.mark("Independent Electricity System Operator", kind="Application to export electricity to the United States"),
+                         ["names_the_united_states"])
+        self.assertEqual(self.mark("Paperboard cups — Decision", kind="Special Import Measures Act"), ["trade_measure"])
+
+    def test_german_and_french_words(self):
+        self.assertEqual(self.mark("Verordnung über Halbleiter und Raumfahrt"), ["materials_or_structures", "aerospace"])
+        self.assertEqual(self.mark("Décret relatif aux semi-conducteurs et aux contingents tarifaires"), ["trade_measure", "materials_or_structures"])
+
 
 class Collecting(unittest.TestCase):
+    def run_with(self, readers, out):
+        saved = dict(collect.SOURCES)
+        collect.SOURCES.clear()
+        collect.SOURCES.update(readers)
+        try:
+            collect.main(["--dates", "2026-11-20", "--out", out, "--delay", "0"])
+        finally:
+            collect.SOURCES.clear()
+            collect.SOURCES.update(saved)
+        with open(os.path.join(out, "2026-11-20", "manifest.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
     def test_a_day_is_written_with_hashes_and_a_failed_source_does_not_stop_the_rest(self):
         def works(reader, day):
             return [core.record(source="works", title="Steel tariff", region="Europe", issue_date=day)]
@@ -165,24 +338,41 @@ class Collecting(unittest.TestCase):
         def refuses(reader, day):
             raise core.Refused("robots.txt does not allow /x")
 
-        saved = dict(collect.SOURCES)
-        collect.SOURCES.clear()
-        collect.SOURCES.update({"works": (works, "A", "Gazette A"), "breaks": (breaks, "B", "Gazette B"), "refuses": (refuses, "C", "Gazette C")})
-        try:
-            with tempfile.TemporaryDirectory() as out:
-                collect.main(["--dates", "2026-11-20", "--out", out, "--delay", "0"])
-                with open(os.path.join(out, "2026-11-20", "manifest.json"), encoding="utf-8") as handle:
-                    manifest = json.load(handle)
-                statuses = {name: entry["status"] for name, entry in manifest["sources"].items()}
-                self.assertEqual(statuses, {"works": "collected", "breaks": "failed", "refuses": "refused"})
-                with open(os.path.join(out, "2026-11-20", "works.jsonl"), "rb") as handle:
-                    self.assertEqual(manifest["sources"]["works"]["file_sha256"], core.sha256(handle.read()))
-                self.assertEqual(manifest["selected"], 1)
-                with open(os.path.join(out, "summary.csv"), encoding="utf-8") as handle:
-                    self.assertEqual(len(handle.read().strip().splitlines()), 4)
-        finally:
-            collect.SOURCES.clear()
-            collect.SOURCES.update(saved)
+        readers = {"works": (works, "A", "Gazette A"), "breaks": (breaks, "B", "Gazette B"), "refuses": (refuses, "C", "Gazette C")}
+        with tempfile.TemporaryDirectory() as out:
+            manifest = self.run_with(readers, out)
+            statuses = {name: entry["status"] for name, entry in manifest["sources"].items()}
+            self.assertEqual(statuses, {"works": "collected", "breaks": "failed", "refuses": "refused"})
+            with open(os.path.join(out, "2026-11-20", "works.jsonl"), "rb") as handle:
+                self.assertEqual(manifest["sources"]["works"]["file_sha256"], core.sha256(handle.read()))
+            self.assertEqual(manifest["selected"], 1)
+            with open(os.path.join(out, "summary.csv"), encoding="utf-8") as handle:
+                self.assertEqual(len(handle.read().strip().splitlines()), 4)
+
+    def test_a_repeated_collection_rewrites_nothing_and_never_loses_an_earlier_one(self):
+        answers = {"titles": ["Steel tariff"]}
+
+        def source(reader, day):
+            if answers["titles"] is None:
+                raise IOError("no answer")
+            return [core.record(source="one", title=title, region="Europe", issue_date=day) for title in answers["titles"]]
+
+        readers = {"one": (source, "A", "Gazette A")}
+        with tempfile.TemporaryDirectory() as out:
+            first = self.run_with(readers, out)
+            path = os.path.join(out, "2026-11-20", "manifest.json")
+            with open(path, "rb") as handle:
+                first_bytes = handle.read()
+            self.run_with(readers, out)
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), first_bytes)  # the same issue again changes no file
+            for missing in ([], None):  # no items found, then a failure
+                answers["titles"] = missing
+                kept = self.run_with(readers, out)["sources"]["one"]
+                self.assertEqual((kept["status"], kept["items"], kept["file_sha256"]), ("collected", 1, first["sources"]["one"]["file_sha256"]))
+                self.assertEqual(kept["last_attempt"]["status"], "no items found" if missing == [] else "failed")
+            answers["titles"] = ["Steel tariff", "A second notice"]
+            self.assertEqual(self.run_with(readers, out)["sources"]["one"]["items"], 2)
 
     def test_bad_dates_are_rejected(self):
         for bad in ("2026-13-40", "20261120", "2026-11-20; rm -rf /"):

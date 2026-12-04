@@ -43,15 +43,49 @@ def days_between(first, last):
     return [(start + timedelta(days=n)).isoformat() for n in range((end - start).days + 1)]
 
 
-def write_lines(path, records):
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        for rec in records:
-            handle.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
+def as_lines(records):
+    return "".join(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n" for rec in records).encode("utf-8")
 
 
 def read_lines(path):
     with open(path, encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
+
+
+def collect_source(name, day, folder, earlier, reader):
+    """Collect one source for one date and return its entry for the manifest."""
+    reader_for_source, government, gazette = SOURCES[name]
+    first_request = len(reader.log)
+    entry = {"government": government, "gazette": gazette, "collected_at": now(), "collector_version": VERSION}
+    records = None
+    try:
+        records = reader_for_source(reader, day)
+    except Refused as refusal:
+        entry.update(status="refused", note=str(refusal))
+    except Exception as error:  # one source that fails must not stop the others
+        entry.update(status="failed", note="%s: %s" % (type(error).__name__, error))
+    entry["requests"] = reader.log[first_request:]
+    path = os.path.join(folder, name + ".jsonl")
+    if records:
+        for rec in records:
+            rec["marks"] = marks(rec)
+        content = as_lines(records)
+        if earlier and earlier.get("status") == "collected" and earlier.get("file_sha256") == sha256(content) and os.path.exists(path):
+            return earlier  # the issue reads the same as in the earlier collection, so nothing is rewritten
+        with open(path, "wb") as handle:
+            handle.write(content)
+        entry.update(status="collected", items=len(records), marked=sum(1 for rec in records if rec["marks"]),
+                     file=name + ".jsonl", file_sha256=sha256(content))
+        return entry
+    if records is not None:
+        entry.update(status="no items found", items=0, marked=0)
+    if earlier and earlier.get("status") == "collected":
+        # Keep what an earlier collection found, and write down that this attempt did not find it again.
+        earlier["last_attempt"] = {key: entry[key] for key in ("status", "note", "collected_at", "requests") if key in entry}
+        return earlier
+    if earlier and (earlier.get("status"), earlier.get("note")) == (entry["status"], entry.get("note")):
+        return earlier  # the same outcome as before, so the earlier entry stands
+    return entry
 
 
 def collect_day(day, names, out, reader):
@@ -63,45 +97,15 @@ def collect_day(day, names, out, reader):
         with open(manifest_path, encoding="utf-8") as handle:
             manifest = json.load(handle)
     for name in names:
-        reader_for_source, government, gazette = SOURCES[name]
-        first_request = len(reader.log)
-        entry = {"government": government, "gazette": gazette, "collected_at": now(), "collector_version": VERSION}
-        records = None
-        try:
-            records = reader_for_source(reader, day)
-        except Refused as refusal:
-            entry.update(status="refused", note=str(refusal))
-        except Exception as error:  # one source that fails must not stop the others
-            entry.update(status="failed", note="%s: %s" % (type(error).__name__, error))
-        entry["requests"] = reader.log[first_request:]
-        if records is None:
-            earlier = manifest["sources"].get(name)
-            if earlier and earlier.get("status") == "collected":
-                # Keep what an earlier run collected, and write down that this attempt did not work.
-                earlier["last_attempt"] = {key: entry[key] for key in ("status", "note", "collected_at", "requests")}
-                entry = earlier
-            manifest["sources"][name] = entry
-        else:
-            for rec in records:
-                rec["marks"] = marks(rec)
-            entry["items"] = len(records)
-            entry["marked"] = sum(1 for rec in records if rec["marks"])
-            if records:
-                path = os.path.join(folder, name + ".jsonl")
-                write_lines(path, records)
-                with open(path, "rb") as handle:
-                    entry.update(status="collected", file=name + ".jsonl", file_sha256=sha256(handle.read()))
-            else:
-                entry.update(status="no items found")
-            manifest["sources"][name] = entry
-        shown = manifest["sources"][name]
+        shown = manifest["sources"][name] = collect_source(name, day, folder, manifest["sources"].get(name), reader)
         print("%s  %-22s %-16s %5s items  %s" % (day, name, shown["status"], shown.get("items", "-"), shown.get("note", "")))
     selected = []
     for name in SOURCES:
         path = os.path.join(folder, name + ".jsonl")
         if os.path.exists(path):
             selected += [rec for rec in read_lines(path) if rec.get("marks")]
-    write_lines(os.path.join(folder, "selected.jsonl"), selected)
+    with open(os.path.join(folder, "selected.jsonl"), "wb") as handle:
+        handle.write(as_lines(selected))
     manifest["selected"] = len(selected)
     with open(manifest_path, "w", encoding="utf-8", newline="\n") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=1, sort_keys=True)

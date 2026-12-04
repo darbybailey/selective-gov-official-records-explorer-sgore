@@ -1,7 +1,7 @@
 """Marks the records that this explorer selects for.
 
 A mark is a hint that a person should look at the record. It is made only from the words of the
-title and the summary, so it can be wrong in both directions: a marked record may not matter,
+title, the summary and the type line of the record, so it can be wrong in both directions: a marked record may not matter,
 and a record that matters may carry no mark. Edit the lists below to change what is selected.
 """
 import re
@@ -29,34 +29,52 @@ def _any(patterns, flags=ANY_CASE):
 
 UNITED_STATES = [
     _any([r"\bunited states\b", r"\bestados unidos\b", r"\b[ée]tats-unis\b", r"\bstany zjednoczone\b",
-          r"\bstan[óo]w zjednoczonych\b", r"\bstanami zjednoczonymi\b", r"\bvereinigten? staaten\b", r"\bstati uniti\b"]),
-    _any([r"\bUSA\b", r"\bEE\. ?UU\."], re.UNICODE),  # these two are matched in capital letters only
+          r"\bstan[óo]w zjednoczonych\b", r"\bstanami zjednoczonymi\b", r"\bvereinigten? staaten\b", r"\bstati uniti\b",
+          r"\bverenigde staten\b"]),
+    _any([r"\bUSA\b", r"\bU\.S\.", r"\bEE\. ?UU\."], re.UNICODE),  # these three are matched in capital letters only
 ]
+# An agreement made at the United Nations is named for New York in every gazette, so New York is not counted
+# when the words before it say that something was made, signed or adopted there.
+MADE_THERE = ["hecho en ", "hecha en ", "hechos en ", "hechas en ", "firmado en ", "firmada en ", "adoptado en ", "adoptada en ",
+              "done at ", "done in ", "signed at ", "signed in ", "adopted at ", "adopted in ", "fait à ", "faite à ",
+              "signé à ", "signée à ", "adopté à ", "adoptée à ", "feito em ", "feita em ", "assinado em ", "assinada em "]
+NOT_MADE_THERE = "".join("(?<!%s)" % re.escape(words) for words in MADE_THERE + [words.capitalize() for words in MADE_THERE])
+NEW_YORK = ["New York", "Nueva York", "Nova York", "Nova Iorque"]
 A_US_STATE = [
     # Baja California is a state of Mexico, so California is not counted when it follows Baja.
-    _any([r"\b(?:%s)\b" % "|".join(re.escape(s) for s in US_STATES), r"(?<!Baja )\bCalifornia\b"], re.UNICODE),
+    _any([r"\b(?:%s)\b" % "|".join(re.escape(s) for s in US_STATES if s not in NEW_YORK), r"(?<!Baja )\bCalifornia\b",
+          NOT_MADE_THERE + r"\b(?:%s)\b" % "|".join(re.escape(s) for s in NEW_YORK)], re.UNICODE),
 ]
 TRADE_MEASURE = [
-    _any([r"anti-?dumping", r"\bcountervailing\b", r"\bsafeguard measures?\b", r"\btariffs?\b", r"\bcustoms dut(?:y|ies)\b",
-          r"\bexport controls?\b", r"\bimport (?:ban|suspension|restrictions?|quotas?)\b", r"\barancel(?:es|aria|arias|ario|arios)?\b",
-          r"\bsalvaguardias?\b", r"\bderechos compensatorios\b", r"\bcuotas compensatorias\b", r"\bdireitos? antidumping\b",
-          r"\bmedidas? compensat[óo]rias?\b", r"\bdroits? de douane\b", r"\bc[łl]a antydumpingowe\b", r"\bkontyngent(?:y|u|ów)? taryfow"]),
+    _any([r"\bdumping\b", r"anti-?dumping", r"\bcountervailing\b", r"\bsafeguard measures?\b", r"\btariffs?\b",
+          r"\bcustoms dut(?:y|ies)\b", r"\bexport controls?\b", r"\bdual-use\b", r"\bspecial import measures act\b",
+          r"\bimport (?:ban|suspension|restrictions?|quotas?)\b", r"\barancel(?:es|aria|arias|ario|arios)?\b",
+          r"\bsalvaguardias?\b", r"\bderechos compensatorios\b", r"\bcuotas compensatorias\b", r"\bdoble uso\b",
+          r"\bdireitos? antidumping\b", r"\bmedidas? compensat[óo]rias?\b", r"\bdroits? de douane\b",
+          r"\bcontingents? tarifaires?\b", r"\bdouble usage\b", r"\bc[łl]a antydumpingowe\b",
+          r"\bkontyngent(?:y|u|ów)? taryfow", r"\bzollkontingent", r"\beinfuhrz[oö]ll", r"\bausfuhrkontroll"]),
 ]
 MATERIALS_OR_STRUCTURES = [
     _any([r"\bsteel\b", r"\baceros?\b", r"\baços?\b", r"\baciers?\b", r"\bstal(?:i|ą|owe|owych|owy|owego)?\b", r"\bstahl",
-          r"\balumini?um\b", r"\baluminio\b", r"\balumínio\b", r"\btitanium\b", r"\btitanio\b", r"\btitânio\b",
+          r"\balumini?um\b", r"\baluminio\b", r"\balumínio\b", r"\btitanium\b", r"\btitanio\b", r"\btitânio\b", r"\btitane\b",
           r"\btytan(?:u|owe|owych)?\b", r"\brare earths?\b", r"\btierras raras\b", r"\bterras raras\b", r"\bterres rares\b",
-          r"\bziem rzadkich\b", r"\bcritical (?:raw )?(?:minerals?|materials?)\b", r"\bminerales críticos\b",
-          r"\bminerais críticos\b", r"\blithium\b", r"\blitio\b", r"\blítio\b", r"\bgraphite\b", r"\bgrafito\b",
+          r"\bziem rzadkich\b", r"\bseltenen? erden\b", r"\bcritical (?:raw )?(?:minerals?|materials?)\b",
+          r"\bminerales críticos\b", r"\bminerais críticos\b", r"\bmatières premières critiques\b",
+          r"\bkritischen? rohstoffen?\b", r"\blithium\b", r"\blitio\b", r"\blítio\b", r"\bgraphite\b", r"\bgrafito\b",
           r"\bgrafite\b", r"\bgallium\b", r"\bgermanium\b", r"\btungsten\b", r"\bcobalt\b", r"\bnickel\b", r"\bníquel\b",
-          r"\bsemiconductors?\b", r"\bsemiconductores\b", r"\bsemicondutor(?:es)?\b", r"\bpółprzewodnik",
-          r"\bcarbon fib(?:er|re)s?\b", r"\bfibra de carbono\b", r"\bcomposite materials?\b", r"\bmateriales compuestos\b",
+          r"\bmagnesium\b", r"\bberyllium\b", r"\bsemiconductors?\b", r"\bsemiconductores\b", r"\bsemicondutor(?:es)?\b",
+          r"\bsemi-conducteurs?\b", r"\bhalbleiter", r"\bpółprzewodnik", r"\balloys?\b", r"\bsuperalloys?\b",
+          r"\baleaci(?:ón|ones)\b", r"\bcarbon fib(?:er|re)s?\b", r"\bfibra de carbono\b", r"\bfibres? de carbone\b",
+          r"\bcomposite materials?\b", r"\bmateriales compuestos\b", r"\bmatériaux composites\b",
+          r"\badditive manufacturing\b", r"\bfabricación aditiva\b", r"\bfabrication additive\b",
           r"\bceramics?\b", r"\bcerámic[ao]s?\b", r"\bcerâmic[ao]s?\b", r"\bcement\b", r"\bcemento\b", r"\bcimento\b",
-          r"\bconcrete\b", r"\bhormigón\b", r"\bpolymers?\b", r"\bpolímeros?\b", r"\bpolimer(?:y|ów)?\b"]),
+          r"\bconcrete\b", r"\bhormigón\b", r"\bpolymers?\b", r"\bpolímeros?\b", r"\bpolymères?\b", r"\bpolimer(?:y|ów)?\b"]),
 ]
 AEROSPACE = [
-    _any([r"\baerospace\b", r"\baeroespacial(?:es)?\b", r"\baeronautics?\b", r"\baeronáutic[ao]s?\b", r"\bspacecraft\b",
-          r"\bsatellites?\b", r"\bsatélites?\b", r"\blaunch vehicles?\b", r"\blotnicz(?:y|a|e|ego|ych)\b", r"\bkosmiczn"]),
+    _any([r"\baerospace\b", r"\baeroespacial(?:es)?\b", r"\baérospatial(?:e|es|aux)?\b", r"\baeronautics?\b",
+          r"\baeronáutic[ao]s?\b", r"\baéronautiques?\b", r"\bspacecraft\b", r"\bsatellites?\b", r"\bsatélites?\b",
+          r"\bsatelliten\b", r"\blaunch vehicles?\b", r"\bluft- und raumfahrt", r"\braumfahrt", r"\blotnicz(?:y|a|e|ego|ych)\b",
+          r"\bkosmiczn"]),
 ]
 
 MARKS = (
@@ -70,7 +88,7 @@ MARKS = (
 
 def marks(rec):
     """Return the list of marks for one record."""
-    text = "%s %s" % (rec.get("title", ""), rec.get("summary", ""))
+    text = "%s %s %s" % (rec.get("title", ""), rec.get("summary", ""), rec.get("type", ""))
     from_united_states = rec.get("region") == "United States"
     found = []
     for name, patterns, applies_to_united_states in MARKS:

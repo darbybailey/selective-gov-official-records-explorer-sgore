@@ -5,6 +5,7 @@ The reader follows three rules:
 2. It waits between requests to the same site and names itself in every request.
 3. It never tries another route when a site refuses it. The refusal is written down instead.
 """
+import codecs
 import gzip
 import hashlib
 import json
@@ -15,7 +16,7 @@ import urllib.request
 import urllib.robotparser
 from datetime import datetime, timezone
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HOME = "https://github.com/darbybailey/selective-gov-official-records-explorer-sgore"
 USER_AGENT = "sgore/%s (+%s)" % (VERSION, HOME)
 
@@ -50,14 +51,21 @@ def record(**fields):
     return rec
 
 
+def _windows_1252(error):
+    """Read the bytes that are not valid UTF-8 as Windows-1252, and carry on after them."""
+    return error.object[error.start:error.end].decode("cp1252", "replace"), error.end
+
+
+codecs.register_error("sgore-windows-1252", _windows_1252)
+
+
 def decode(body):
-    """Decode a page to text. Official sites still use several encodings."""
-    for encoding in ("utf-8", "cp1252", "latin-1"):
-        try:
-            return body.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return body.decode("utf-8", "replace")
+    """Decode a page to text.
+
+    Most official pages are UTF-8. Some are Windows-1252, and some are UTF-8 with a few stray
+    Windows-1252 bytes. Reading only the invalid bytes as Windows-1252 handles all three.
+    """
+    return body.decode("utf-8", "sgore-windows-1252")
 
 
 class Refused(Exception):
@@ -74,6 +82,7 @@ class Reader:
         self.last = {}    # site -> time of the last request
         self.robots = {}  # site -> rules, or a sentence that says why the site is not read
         self.log = []     # one entry per request, kept for the manifest
+        self.kept = {}    # address -> answer, for answers that one run may use again
 
     def _open(self, url, headers=None):
         site = urllib.parse.urlsplit(url).netloc
@@ -85,12 +94,14 @@ class Reader:
         request = urllib.request.Request(url, headers=sent)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                status, body = response.status, response.read()
+                status, body, packed = response.status, response.read(), response.headers.get("Content-Encoding") or ""
         except urllib.error.HTTPError as error:
-            status, body = error.code, error.read()
+            status, body, packed = error.code, error.read(), (error.headers.get("Content-Encoding") if error.headers else "") or ""
         finally:
             self.last[site] = time.time()
-        if body[:2] == b"\x1f\x8b":
+        # Some sites compress an answer even when asked not to. A file that is itself a .gz archive is left as served.
+        is_archive = urllib.parse.urlsplit(url).path.lower().endswith((".gz", ".tgz"))
+        if body[:2] == b"\x1f\x8b" and ("gzip" in packed.lower() or not is_archive):
             body = gzip.decompress(body)
         return status, body
 
@@ -117,9 +128,16 @@ class Reader:
         if not rules.can_fetch(USER_AGENT, url):
             raise Refused("robots.txt does not allow %s" % (parts.path or "/"))
 
-    def get(self, url, headers=None):
-        """Return (status, body) for an address, after checking robots.txt. Every request is logged."""
+    def get(self, url, headers=None, reuse=False):
+        """Return (status, body) for an address, after checking robots.txt. Every request is logged.
+
+        With reuse, an answer that this run already has is used again and not asked for a second time.
+        """
         self.check(url)
+        if reuse and url in self.kept:
+            status, body, entry = self.kept[url]
+            self.log.append(dict(entry, reused=True))
+            return status, body
         problem = ""
         for attempt in range(self.retries + 1):
             try:
@@ -132,7 +150,10 @@ class Reader:
                 problem = "status %d" % status
                 time.sleep(4 * (attempt + 1))
                 continue
-            self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()})
+            entry = {"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()}
+            self.log.append(entry)
+            if reuse and status == 200:
+                self.kept[url] = (status, body, entry)
             return status, body
         self.log.append({"url": url, "status": None, "error": problem, "fetched_at": now()})
         raise IOError("could not read %s (%s)" % (url, problem))

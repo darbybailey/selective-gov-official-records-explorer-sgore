@@ -4,15 +4,20 @@ Each reader takes the shared Reader and a date (YYYY-MM-DD) and returns the list
 published in that gazette on that date. A reader opens only the gazette's own official service.
 A date with no issue returns an empty list.
 """
+import csv
+import html
+import io
 import json
 import re
+import tarfile
 import urllib.parse
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from html.parser import HTMLParser
 
-from .core import decode, record
+from .core import clean, decode, record
 
-US, EUROPE, CANADA_MEXICO, SOUTH_AMERICA = "United States", "Europe", "Canada and Mexico", "South America"
+US, EUROPE, CANADA_MEXICO, SOUTH_AMERICA, OCEANIA = "United States", "Europe", "Canada and Mexico", "South America", "Oceania"
 
 
 def _list(value):
@@ -28,24 +33,33 @@ def _text(value):
     return value or ""
 
 
+def _answered(status):
+    if status != 200:
+        raise IOError("the service answered with status %d" % status)
+
+
 class Anchors(HTMLParser):
-    """Collects every link on a page with its text and the nearest heading above it."""
+    """Collects every link on a page with its text and the headings above it."""
+
+    HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.links = []      # (href, text, heading)
+        self.links = []      # (href, text, nearest heading, {heading level: text})
         self.heading = ""
+        self.levels = {}
         self._href = None
         self._text = []
         self._heading_text = None
+        self._heading_tag = ""
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag == "a" and attrs.get("href"):
             self._href, self._text = attrs["href"], []
-        css = attrs.get("class") or ""
-        if tag in ("h1", "h2", "h3", "h4", "h5") or "subtit" in css.lower():
-            self._heading_text = []
+        css = (attrs.get("class") or "").lower()
+        if tag in self.HEADINGS or "subtit" in css:
+            self._heading_text, self._heading_tag = [], tag
 
     def handle_data(self, data):
         if self._href is not None:
@@ -55,19 +69,40 @@ class Anchors(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "a" and self._href is not None:
-            self.links.append((self._href, " ".join("".join(self._text).split()), self.heading))
+            self.links.append((self._href, " ".join("".join(self._text).split()), self.heading, dict(self.levels)))
             self._href = None
-        if self._heading_text is not None and tag in ("h1", "h2", "h3", "h4", "h5", "td", "div", "p", "span"):
+        if self._heading_text is not None and tag == self._heading_tag:
             heading = " ".join("".join(self._heading_text).split())
             if heading:
                 self.heading = heading
+                if tag in self.HEADINGS:
+                    level = int(tag[1])
+                    self.levels = {n: text for n, text in self.levels.items() if n < level}
+                    self.levels[level] = heading
             self._heading_text = None
 
 
-def anchors(page):
+def outline(page):
+    """Every link on a page as (href, text, nearest heading, {heading level: text})."""
     parser = Anchors()
     parser.feed(page)
     return parser.links
+
+
+def anchors(page):
+    """Every link on a page as (href, text, nearest heading)."""
+    return [(href, text, heading) for href, text, heading, levels in outline(page)]
+
+
+def sparql(reader, endpoint, query, columns):
+    """Ask a public query service a question and return the rows of its answer as dictionaries."""
+    url = endpoint + "?" + urllib.parse.urlencode({"query": query, "format": "text/csv"})
+    status, body = reader.get(url)
+    _answered(status)
+    table = csv.DictReader(io.StringIO(decode(body)))
+    if not set(columns) <= set(table.fieldnames or []):
+        raise IOError("the query service did not answer with the table that was asked for")
+    return list(table)
 
 
 # ---------------------------------------------------------------- United States: Federal Register
@@ -80,8 +115,7 @@ def us_federal_register(reader, day):
     found = []
     while url:
         status, body = reader.get(url)
-        if status != 200:
-            raise IOError("the service answered with status %d" % status)
+        _answered(status)
         data = json.loads(body)
         for item in data.get("results") or []:
             agencies = "; ".join(a.get("name") or a.get("raw_name") or "" for a in item.get("agencies") or [])
@@ -91,6 +125,163 @@ def us_federal_register(reader, day):
                 native_id=item.get("document_number"), title=item.get("title"), summary=item.get("abstract"),
                 official_link=item.get("html_url"), document_link=item.get("pdf_url")))
         url = data.get("next_page_url")
+    return found
+
+
+# ---------------------------------------------------------------- Canada: Canada Gazette
+
+def ca_gazette(reader, day):
+    parts = (("p1", "Canada Gazette, Part I"), ("p2", "Canada Gazette, Part II"), ("p3", "Canada Gazette, Part III"))
+    found = []
+    for part, gazette in parts:
+        index = "https://gazette.gc.ca/rp-pr/%s/%s/%s/html/index-eng.html" % (part, day[:4], day)
+        status, body = reader.get(index)
+        if status == 404:
+            continue
+        _answered(status)
+        folder = index.rsplit("/", 1)[0] + "/"
+        entries = []
+        for href, text, heading, levels in outline(decode(body)):
+            link = urllib.parse.urljoin(index, href)
+            name = link[len(folder):] if link.startswith(folder) else ""
+            if name and not name.startswith("index-") and text:
+                entries.append((name, link, text, levels))
+        # A link to a whole page of notices is a section heading, not a notice, when the index also
+        # links to places inside that page.
+        pages_with_notices = {name.split("#")[0] for name, link, text, levels in entries if "#" in name}
+        seen = set()
+        for name, link, text, levels in entries:
+            if link in seen or ("#" not in name and name in pages_with_notices):
+                continue
+            seen.add(link)
+            issue = re.sub(r":\s*Index$", "", levels.get(1, ""))
+            found.append(record(
+                source="ca_gazette", government="Canada", region=CANADA_MEXICO, gazette=gazette, issue_date=day,
+                issue=issue, section=levels.get(2), issuing_body=levels.get(3), type=levels.get(4),
+                native_id=name, title=text, official_link=link))
+    return found
+
+
+# ---------------------------------------------------------------- Mexico: Diario Oficial de la Federación
+
+def mx_dof(reader, day):
+    year, month, date_of_month = day.split("-")
+    shown_date = "%s/%s/%s" % (date_of_month, month, year)
+    editions = (("MAT", "Edición matutina"), ("VES", "Edición vespertina"), ("EXT", "Edición extraordinaria"))
+    found, seen, answered = [], set(), 0
+    for code, edition in editions:
+        index = "https://dof.gob.mx/index_111.php?year=%s&month=%s&day=%s&edicion=%s" % (year, month, date_of_month, code)
+        status, body = reader.get(index)
+        if status != 200:
+            continue
+        answered += 1
+        for href, text, heading in anchors(decode(body)):
+            if "nota_detalle.php" not in href or not text:
+                continue
+            link = urllib.parse.urljoin(index, href)
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)
+            note = query.get("codigo", [""])[0]
+            # The page shows another date when the date asked for has no issue, so the date in each link is checked.
+            if not note or note in seen or query.get("fecha", [""])[0] != shown_date:
+                continue
+            seen.add(note)
+            found.append(record(
+                source="mx_dof", government="Mexico", region=CANADA_MEXICO, gazette="Diario Oficial de la Federación",
+                issue_date=day, issue=edition, issuing_body=heading, native_id=note, title=text, official_link=link))
+    if not answered:
+        raise IOError("none of the index pages answered")
+    return found
+
+
+# ---------------------------------------------------------------- Brazil: Diário Oficial da União, section 1
+
+def br_dou_items(page):
+    match = re.search(r'<script[^>]*id="params"[^>]*>(.*?)</script>', page, re.DOTALL)
+    if not match:
+        raise IOError("the page did not hold the list of acts")
+    return json.loads(match.group(1)).get("jsonArray") or []
+
+
+def br_dou(reader, day):
+    year, month, date_of_month = day.split("-")
+    url = "https://www.in.gov.br/leiturajornal?data=%s-%s-%s&secao=do1" % (date_of_month, month, year)
+    status, body = reader.get(url)
+    _answered(status)
+    return [record(
+        source="br_dou", government="Brazil", region=SOUTH_AMERICA, gazette="Diário Oficial da União, Seção 1",
+        issue_date=day, issue=item.get("editionNumber"), section=item.get("pubName"),
+        issuing_body=item.get("hierarchyStr"), type=item.get("artType"), native_id=item.get("urlTitle"),
+        title=item.get("title"), summary=item.get("content"),
+        official_link="https://www.in.gov.br/web/dou/-/%s" % item.get("urlTitle"))
+        for item in br_dou_items(decode(body))]
+
+
+# ---------------------------------------------------------------- Argentina: Boletín Oficial, first section
+
+def ar_boletin(reader, day):
+    stamp = day.replace("-", "")
+    index = "https://www.boletinoficial.gob.ar/seccion/primera/" + stamp
+    status, body = reader.get(index)
+    if status == 404:
+        return []
+    _answered(status)
+    page = decode(body)
+    # The first line of each notice in the index names the body or the subject.
+    bodies = {notice: clean(html.unescape(re.sub(r"<[^>]+>", " ", text))) for notice, text in re.findall(
+        r'href="[^"]*/detalleAviso/primera/(\d+)/\d{8}"[^>]*>\s*<div[^>]*>\s*<p class="item">(.*?)</p>', page, re.DOTALL)}
+    found, seen = [], set()
+    for href, text, heading in anchors(page):
+        match = re.search(r"/detalleAviso/primera/(\d+)/(\d{8})", href)
+        # The page shows another date when the date asked for has no issue, so the date in each link is checked.
+        if not match or match.group(2) != stamp or not text or match.group(1) in seen:
+            continue
+        notice = match.group(1)
+        seen.add(notice)
+        found.append(record(
+            source="ar_boletin", government="Argentina", region=SOUTH_AMERICA,
+            gazette="Boletín Oficial de la República Argentina, Primera Sección", issue_date=day, section=heading,
+            issuing_body=bodies.get(notice), native_id=notice, title=text,
+            official_link="https://www.boletinoficial.gob.ar/detalleAviso/primera/%s/%s" % (notice, stamp)))
+    return found
+
+
+# ---------------------------------------------------------------- European Union: Official Journal
+
+EU_QUERY = """PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
+  ?work cdm:official-journal-act_date_publication "%s"^^xsd:date .
+  OPTIONAL { ?work cdm:resource_legal_id_celex ?celex }
+  OPTIONAL { ?work cdm:resource_legal_eli ?eli }
+  OPTIONAL { ?work cdm:official-journal-act_part_of_collection_document ?collection }
+  OPTIONAL { ?expression cdm:expression_belongs_to_work ?work ;
+             cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
+             cdm:expression_title ?title }
+  OPTIONAL { ?work cdm:work_title ?worktitle }
+} ORDER BY ?celex LIMIT 10000"""
+EU_SERIES = {"OJ-L": "L series (legislation)", "OJ-C": "C series (information and notices)"}
+
+
+def eu_official_journal(reader, day):
+    rows = sparql(reader, "https://publications.europa.eu/webapi/rdf/sparql", EU_QUERY % day, ("celex", "eli", "title"))
+    acts = {}
+    for row in rows:
+        key = row.get("celex") or row.get("eli")
+        if not key:
+            continue
+        act = acts.setdefault(key, {"celex": row.get("celex") or "", "eli": "", "collection": "", "title": "", "worktitle": ""})
+        for name in ("eli", "collection", "title", "worktitle"):
+            act[name] = act[name] or row.get(name) or ""
+    found = []
+    for key in sorted(acts):
+        act = acts[key]
+        text_link = "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:" + urllib.parse.quote(act["celex"]) if act["celex"] else ""
+        series = act["collection"].rsplit("/", 1)[-1]
+        found.append(record(
+            source="eu_official_journal", government="European Union", region=EUROPE,
+            gazette="Official Journal of the European Union", issue_date=day, section=EU_SERIES.get(series, series),
+            native_id=key, title=act["title"] or act["worktitle"], official_link=text_link or act["eli"],
+            document_link=act["eli"] if text_link else ""))
     return found
 
 
@@ -120,8 +311,7 @@ def es_boe(reader, day):
     status, body = reader.get(url, {"Accept": "application/json"})
     if status == 404:
         return []
-    if status != 200:
-        raise IOError("the service answered with status %d" % status)
+    _answered(status)
     found = []
     _boe_items(json.loads(body), {}, found)
     return [record(
@@ -132,6 +322,114 @@ def es_boe(reader, day):
         for context, item in found]
 
 
+# ---------------------------------------------------------------- France: Journal officiel de la République française
+
+def _jorf_walk(node, path, texts, issue, day, found, seen):
+    for child in node:
+        if child.tag == "TM":
+            _jorf_walk(child, path + [clean(child.findtext("TITRE_TM"))], texts, issue, day, found, seen)
+        elif child.tag == "LIEN_TXT" and child.get("idtxt") and child.get("idtxt") not in seen:
+            identifier = child.get("idtxt")
+            seen.add(identifier)
+            headings = [title for title in path if title and not title.lower().startswith("journal officiel")]
+            issuing_body = headings[-1] if len(headings) > 1 else ""
+            section = " / ".join(headings[:-1] if issuing_body else headings)
+            nature, eli = texts.get(identifier, ("", ""))
+            found.append(record(
+                source="fr_jorf", government="France", region=EUROPE, gazette="Journal officiel de la République française",
+                issue_date=day, issue=issue, section=section, issuing_body=issuing_body, type=nature, native_id=identifier,
+                title=child.get("titretxt"), official_link="https://www.legifrance.gouv.fr/jorf/id/" + identifier,
+                document_link=eli))
+
+
+def jorf_records(archive, day):
+    """Read one file of the French open data folder and return the items of the issue of that day."""
+    issues, texts = [], {}
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as tar:
+        for member in tar:
+            name = member.name.rsplit("/", 1)[-1]
+            if not member.isfile() or not name.endswith(".xml"):
+                continue
+            if name.startswith("JORFCONT"):
+                issues.append(ET.fromstring(tar.extractfile(member).read()))
+            elif name.startswith("JORFTEXT") and name[:-4] not in texts:
+                head = decode(tar.extractfile(member).read(4000))
+                nature = re.search(r"<NATURE>([^<]*)</NATURE>", head)
+                eli = re.search(r"<ID_ELI>([^<]*)</ID_ELI>", head)
+                texts[name[:-4]] = (nature.group(1) if nature else "", eli.group(1) if eli else "")
+    found, seen = [], set()
+    for root in issues:
+        if clean(root.findtext(".//META_CONTENEUR/DATE_PUBLI")) != day:
+            continue
+        structure = root.find("STRUCTURE_TXT")
+        if structure is not None:
+            _jorf_walk(structure, [], texts, clean(root.findtext(".//META_CONTENEUR/TITRE")), day, found, seen)
+    return found
+
+
+def fr_jorf(reader, day):
+    folder = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+    status, body = reader.get(folder, reuse=True)
+    _answered(status)
+    names = sorted(set(re.findall(r'href="(JORF_%s-\d+\.tar\.gz)"' % day.replace("-", ""), decode(body))))
+    for name in names:
+        status, archive = reader.get(folder + name)
+        _answered(status)
+        found = jorf_records(archive, day)
+        if found:
+            # The first file of a day holds that day's issue. Later files of the day repeat it among older issues.
+            return found
+    return []
+
+
+# ---------------------------------------------------------------- Switzerland and Luxembourg
+
+JOLUX_QUERY = """PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?act ?lang ?title WHERE {
+  ?act jolux:publicationDate "%s"^^xsd:date ; a jolux:Act .
+  OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
+} ORDER BY ?act LIMIT 20000"""
+
+
+def jolux_acts(reader, endpoint, day, languages):
+    """Acts published on a date, from a service that uses the JOLux data model: (address, title) pairs."""
+    acts = {}
+    for row in sparql(reader, endpoint, JOLUX_QUERY % day, ("act", "lang", "title")):
+        if row.get("act"):
+            titles = acts.setdefault(row["act"], {})
+            if row.get("title"):
+                titles.setdefault((row.get("lang") or "").rsplit("/", 1)[-1], row["title"].replace("\\n", " "))
+    pairs = []
+    for act in sorted(acts):
+        titles = acts[act]
+        pairs.append((act, next((titles[l] for l in languages if l in titles), "") or next(iter(titles.values()), "")))
+    return pairs
+
+
+def ch_fedlex(reader, day):
+    gazettes = {"fga": "Bundesblatt (Federal Gazette)", "oc": "Amtliche Sammlung des Bundesrechts (Official Compilation of Federal Legislation)"}
+    found = []
+    for act, title in jolux_acts(reader, "https://fedlex.data.admin.ch/sparqlendpoint", day, ("DEU", "FRA", "ITA")):
+        name = act.split("/eli/", 1)[-1]
+        found.append(record(
+            source="ch_fedlex", government="Switzerland", region=EUROPE, gazette=gazettes.get(name.split("/")[0], "Fedlex"),
+            issue_date=day, native_id=name, title=title, official_link="https://www.fedlex.admin.ch/eli/%s/de" % name))
+    return found
+
+
+def lu_legilux(reader, day):
+    found = []
+    for act, title in jolux_acts(reader, "https://data.legilux.public.lu/sparqlendpoint", day, ("FRA", "DEU")):
+        name = act.split("/eli/", 1)[-1]
+        part = "Mémorial A" if name.startswith("etat/leg/") else "Mémorial B" if name.startswith("etat/adm/") else ""
+        found.append(record(
+            source="lu_legilux", government="Luxembourg", region=EUROPE,
+            gazette="Journal officiel du Grand-Duché de Luxembourg" + (", " + part if part else ""),
+            issue_date=day, native_id=name, title=title, official_link="https://legilux.public.lu/eli/" + name))
+    return found
+
+
 # ---------------------------------------------------------------- Poland: Dziennik Ustaw and Monitor Polski
 
 def pl_journals(reader, day):
@@ -139,9 +437,9 @@ def pl_journals(reader, day):
                 ("MP", "Monitor Polski", "https://monitorpolski.gov.pl/"))
     found = []
     for publisher, gazette, site in journals:
-        status, body = reader.get("https://api.sejm.gov.pl/eli/acts/%s/%s" % (publisher, day[:4]))
-        if status != 200:
-            raise IOError("the service answered with status %d" % status)
+        # This is the list of the whole year, so one run asks for it once and uses it for every date.
+        status, body = reader.get("https://api.sejm.gov.pl/eli/acts/%s/%s" % (publisher, day[:4]), reuse=True)
+        _answered(status)
         for item in json.loads(body).get("items") or []:
             if item.get("promulgation") != day:
                 continue
@@ -166,128 +464,88 @@ def uk_legislation(reader, day):
         status, body = reader.get(url)
         if status == 404:
             break
-        if status != 200:
-            raise IOError("the service answered with status %d" % status)
+        _answered(status)
         root = ET.fromstring(body)
         for entry in root.iter(ATOM + "entry"):
             links = entry.findall(ATOM + "link")
             link = next((l.get("href") for l in links if l.get("rel") in (None, "alternate")), "") or \
                 next((l.get("href") for l in links if l.get("href")), "")
             kind = next((child.get("Value") for child in entry.iter() if child.tag.endswith("DocumentMainType")), "")
+            title = entry.find(ATOM + "title")
             found.append(record(
                 source="uk_legislation", government="United Kingdom", region=EUROPE, gazette="legislation.gov.uk, new legislation",
-                issue_date=day, type=kind, native_id=entry.findtext(ATOM + "id"), title=entry.findtext(ATOM + "title"),
+                issue_date=day, type=kind, native_id=entry.findtext(ATOM + "id"),
+                title="".join(title.itertext()) if title is not None else "",  # a title in two languages holds inner parts
                 summary=entry.findtext(ATOM + "summary"), official_link=link))
         url = next((l.get("href") for l in root.findall(ATOM + "link") if l.get("rel") == "next"), None)
     return found
 
 
-# ---------------------------------------------------------------- Canada: Canada Gazette
+# ---------------------------------------------------------------- United Kingdom: The Gazette
 
-def ca_gazette(reader, day):
-    parts = (("p1", "Canada Gazette, Part I"), ("p2", "Canada Gazette, Part II"), ("p3", "Canada Gazette, Part III"))
-    found = []
-    for part, gazette in parts:
-        index = "https://gazette.gc.ca/rp-pr/%s/%s/%s/html/index-eng.html" % (part, day[:4], day)
-        status, body = reader.get(index)
+# Notice codes below 2400 are notices of the state and of public bodies: state, Parliament, church, public
+# finance, transport, planning, health, environment, water, agriculture, energy, post and other notices.
+# Codes from 2400 are insolvency notices and notices about private persons, such as bankruptcy orders and
+# the estates of people who have died. Those are not collected.
+UK_GAZETTE_FIRST_CODE_NOT_COLLECTED = 2400
+
+
+def uk_gazette(reader, day):
+    base = ("https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s"
+            "&results-page-size=100&results-page=" % (day, day))
+    found, seen, page = [], set(), 1
+    while page <= 80:
+        status, body = reader.get(base + str(page))
         if status == 404:
-            continue
-        if status != 200:
-            raise IOError("the service answered with status %d" % status)
-        folder = index.rsplit("/", 1)[0] + "/"
-        seen = set()
-        for href, text, heading in anchors(decode(body)):
-            link = urllib.parse.urljoin(index, href)
-            name = link[len(folder):] if link.startswith(folder) else ""
-            if not name or name.startswith("index-") or not text or link in seen:
-                continue
-            seen.add(link)
-            found.append(record(
-                source="ca_gazette", government="Canada", region=CANADA_MEXICO, gazette=gazette, issue_date=day,
-                section=heading, native_id=name, title=text, official_link=link))
-    return found
-
-
-# ---------------------------------------------------------------- Mexico: Diario Oficial de la Federación
-
-def mx_dof(reader, day):
-    year, month, date = day.split("-")
-    found, seen = [], set()
-    for page in ("index_111.php", "index.php"):
-        index = "https://www.dof.gob.mx/%s?year=%s&month=%s&day=%s" % (page, year, month, date)
-        status, body = reader.get(index)
-        if status != 200:
-            continue
-        for href, text, heading in anchors(decode(body)):
-            if "nota_detalle.php" not in href or not text:
-                continue
-            link = urllib.parse.urljoin(index, href)
-            code = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query).get("codigo", [""])[0]
-            if not code or code in seen:
-                continue
-            seen.add(code)
-            found.append(record(
-                source="mx_dof", government="Mexico", region=CANADA_MEXICO, gazette="Diario Oficial de la Federación",
-                issue_date=day, issuing_body=heading, native_id=code, title=text, official_link=link))
-        if found:
             break
+        _answered(status)
+        data = json.loads(body)
+        entries = _list(data.get("entry"))
+        for entry in entries:
+            code = str(entry.get("f:notice-code") or "")
+            number = str(entry.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
+            if not code.isdigit() or int(code) >= UK_GAZETTE_FIRST_CODE_NOT_COLLECTED or not number or number in seen:
+                continue
+            seen.add(number)
+            category = entry.get("category")
+            found.append(record(
+                source="uk_gazette", government="United Kingdom", region=EUROPE, gazette="The Gazette", issue_date=day,
+                section="Notice code " + code, type=_text(category.get("@term") if isinstance(category, dict) else category),
+                native_id=number, title=_text(entry.get("title")), official_link="https://www.thegazette.co.uk/notice/" + number))
+        if not entries or page * 100 >= int(data.get("f:total") or 0):
+            break
+        page += 1
     return found
 
 
-# ---------------------------------------------------------------- Brazil: Diário Oficial da União, section 1
+# ---------------------------------------------------------------- Australia: Federal Register of Legislation
 
-def br_dou_items(page):
-    match = re.search(r'<script[^>]*id="params"[^>]*>(.*?)</script>', page, re.DOTALL)
-    if not match:
-        raise IOError("the page did not hold the list of acts")
-    return json.loads(match.group(1)).get("jsonArray") or []
-
-
-def br_dou(reader, day):
-    year, month, date = day.split("-")
-    url = "https://www.in.gov.br/leiturajornal?data=%s-%s-%s&secao=do1" % (date, month, year)
-    status, body = reader.get(url)
-    if status != 200:
-        raise IOError("the service answered with status %d" % status)
-    return [record(
-        source="br_dou", government="Brazil", region=SOUTH_AMERICA, gazette="Diário Oficial da União, Seção 1",
-        issue_date=day, issue=item.get("editionNumber"), section=item.get("pubName"),
-        issuing_body=item.get("hierarchyStr"), type=item.get("artType"), native_id=item.get("urlTitle"),
-        title=item.get("title"), summary=item.get("content"),
-        official_link="https://www.in.gov.br/web/dou/-/%s" % item.get("urlTitle"))
-        for item in br_dou_items(decode(body))]
-
-
-# ---------------------------------------------------------------- European Union: Official Journal
-
-EU_QUERY = """PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
-PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-SELECT DISTINCT ?celex ?title WHERE {
-  ?work cdm:resource_legal_published_in_official-journal ?journal .
-  ?journal cdm:publication_general_date_publication "%s"^^xsd:date .
-  ?work cdm:resource_legal_id_celex ?celex .
-  ?expression cdm:expression_belongs_to_work ?work ;
-              cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
-              cdm:expression_title ?title .
-} ORDER BY ?celex LIMIT 3000"""
-
-
-def eu_official_journal(reader, day):
-    query = urllib.parse.urlencode({"query": EU_QUERY % day, "format": "application/sparql-results+json"})
-    status, body = reader.get("https://publications.europa.eu/webapi/rdf/sparql?" + query)
-    if status != 200:
-        raise IOError("the service answered with status %d" % status)
-    found, seen = [], set()
-    for row in json.loads(body).get("results", {}).get("bindings", []):
-        celex = row.get("celex", {}).get("value", "")
-        if not celex or celex in seen:
-            continue
-        seen.add(celex)
-        found.append(record(
-            source="eu_official_journal", government="European Union", region=EUROPE,
-            gazette="Official Journal of the European Union", issue_date=day, native_id=celex,
-            title=row.get("title", {}).get("value", ""),
-            official_link="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:" + urllib.parse.quote(celex)))
+def au_legislation(reader, day):
+    next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    condition = "asMadeRegisteredAt ge %sT00:00:00 and asMadeRegisteredAt lt %sT00:00:00" % (day, next_day)
+    url = ("https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=200&$select=id,name,collection,makingDate,asMadeRegisteredAt"
+           "&$orderby=asMadeRegisteredAt&$filter=" + urllib.parse.quote(condition))
+    found, seen, pages = [], set(), 0
+    while url and pages < 50:
+        pages += 1
+        status, body = reader.get(url)
+        _answered(status)
+        data = json.loads(body)
+        items = data.get("value") or []
+        for item in items:
+            identifier = item.get("id") or ""
+            if not identifier or identifier in seen:
+                continue
+            seen.add(identifier)
+            found.append(record(
+                source="au_legislation", government="Australia", region=OCEANIA, gazette="Federal Register of Legislation",
+                issue_date=day, type=item.get("collection"), native_id=identifier, title=item.get("name"),
+                official_link="https://www.legislation.gov.au/%s/asmade/text" % identifier))
+        url = data.get("@odata.nextLink")
+        if not url and items and len(seen) < int(data.get("@odata.count") or 0):
+            url = ("https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=200&$skip=%d"
+                   "&$select=id,name,collection,makingDate,asMadeRegisteredAt&$orderby=asMadeRegisteredAt&$filter=%s"
+                   % (len(seen), urllib.parse.quote(condition)))
     return found
 
 
@@ -297,8 +555,14 @@ SOURCES = {
     "ca_gazette": (ca_gazette, "Canada", "Canada Gazette, Parts I, II and III"),
     "mx_dof": (mx_dof, "Mexico", "Diario Oficial de la Federación"),
     "br_dou": (br_dou, "Brazil", "Diário Oficial da União, Seção 1"),
+    "ar_boletin": (ar_boletin, "Argentina", "Boletín Oficial de la República Argentina, Primera Sección"),
     "eu_official_journal": (eu_official_journal, "European Union", "Official Journal of the European Union"),
     "es_boe": (es_boe, "Spain", "Boletín Oficial del Estado"),
+    "fr_jorf": (fr_jorf, "France", "Journal officiel de la République française"),
+    "ch_fedlex": (ch_fedlex, "Switzerland", "Bundesblatt and Amtliche Sammlung des Bundesrechts"),
+    "lu_legilux": (lu_legilux, "Luxembourg", "Journal officiel du Grand-Duché de Luxembourg"),
     "pl_journals": (pl_journals, "Poland", "Dziennik Ustaw and Monitor Polski"),
     "uk_legislation": (uk_legislation, "United Kingdom", "legislation.gov.uk, new legislation"),
+    "uk_gazette": (uk_gazette, "United Kingdom", "The Gazette, notices of the state and of public bodies"),
+    "au_legislation": (au_legislation, "Australia", "Federal Register of Legislation"),
 }

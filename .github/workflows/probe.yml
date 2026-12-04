@@ -1,6 +1,7 @@
 name: Probe official services
 
-# Prints what a few official services answer. It writes nothing to the repository.
+# Prints whether each official gazette site on the list in tools/probe.py lets the collector in.
+# It writes nothing to the repository. Read the result in the log of the run.
 
 on:
   workflow_dispatch:
@@ -16,7 +17,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
