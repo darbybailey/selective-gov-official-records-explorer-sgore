@@ -1,6 +1,6 @@
 {
  "date": "2026-11-20",
- "selected": 12,
+ "selected": 11,
  "sources": {
   "ar_boletin": {
    "collected_at": "2026-12-04T23:18:16Z",
@@ -84,21 +84,24 @@
    "status": "no items found"
   },
   "ch_fedlex": {
-   "collected_at": "2026-12-04T23:18:35Z",
+   "collected_at": "2026-12-04T23:23:07Z",
    "collector_version": "0.2.0",
+   "file": "ch_fedlex.jsonl",
+   "file_sha256": "48f630118e22a8d9d984ea85c476d973fdbba927f5d22660b895bf3f231afa28",
    "gazette": "Bundesblatt and Amtliche Sammlung des Bundesrechts",
    "government": "Switzerland",
-   "note": "OSError: the service answered with status 500",
+   "items": 50,
+   "marked": 0,
    "requests": [
     {
-     "bytes": 566,
-     "fetched_at": "2026-12-04T23:18:52Z",
-     "sha256": "1d8b8354c8f3f54ba4a04766d4f1dd0559071ccacc7c44d4b6186490b3c03840",
-     "status": 500,
-     "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-20%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+ORDER+BY+%3Fact+LIMIT+20000&format=text%2Fcsv"
+     "bytes": 27993,
+     "fetched_at": "2026-12-04T23:23:10Z",
+     "sha256": "eac60d430e13df3d7f852ace2c4e88113153cd2b9c3f8ee1e26cc835139cce3a",
+     "status": 200,
+     "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-20%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
     }
    ],
-   "status": "failed"
+   "status": "collected"
   },
   "es_boe": {
    "collected_at": "2026-12-04T23:18:27Z",
@@ -168,49 +171,52 @@
    "status": "collected"
   },
   "lu_legilux": {
-   "collected_at": "2026-12-04T23:18:52Z",
+   "collected_at": "2026-12-04T23:23:10Z",
    "collector_version": "0.2.0",
+   "file": "lu_legilux.jsonl",
+   "file_sha256": "7ca9fd6323e43c31adeacfacd68813c335670b934354a910244a660f9fa23050",
    "gazette": "Journal officiel du Grand-Duché de Luxembourg",
    "government": "Luxembourg",
-   "note": "OSError: the service answered with status 500",
+   "items": 3,
+   "marked": 0,
    "requests": [
     {
-     "bytes": 565,
-     "fetched_at": "2026-12-04T23:19:08Z",
-     "sha256": "01b6ff52b4310dceb600eb47674d3b8d2ae05198e09da6ad3cf17d80cf5c2a92",
-     "status": 500,
-     "url": "https://data.legilux.public.lu/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-20%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+ORDER+BY+%3Fact+LIMIT+20000&format=text%2Fcsv"
+     "bytes": 946,
+     "fetched_at": "2026-12-04T23:23:13Z",
+     "sha256": "db3c3776071aaeff770c91ac784c3a20144300eab916884f72f58a0ac889ddac",
+     "status": 200,
+     "url": "https://data.legilux.public.lu/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-20%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
     }
    ],
-   "status": "failed"
+   "status": "collected"
   },
   "mx_dof": {
-   "collected_at": "2026-12-04T23:18:09Z",
+   "collected_at": "2026-12-04T23:22:43Z",
    "collector_version": "0.2.0",
    "file": "mx_dof.jsonl",
-   "file_sha256": "dd51284b6d257128e4ff6ba72a5d4f9511d0805887d59287ca3370007fb3b364",
+   "file_sha256": "4ac858d0d49fe2304d19e89d39951c161eeb51fff4995cc1fc3e42a5f35d3df1",
    "gazette": "Diario Oficial de la Federación",
    "government": "Mexico",
    "items": 19,
-   "marked": 2,
+   "marked": 1,
    "requests": [
     {
      "bytes": 78778,
-     "fetched_at": "2026-12-04T23:18:11Z",
+     "fetched_at": "2026-12-04T23:22:45Z",
      "sha256": "8dc67111768467f89c689dbd9574217b62c5e8466d6732bc76650433724d413a",
      "status": 200,
      "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20&edicion=MAT"
     },
     {
      "bytes": 55506,
-     "fetched_at": "2026-12-04T23:18:13Z",
+     "fetched_at": "2026-12-04T23:22:47Z",
      "sha256": "3d8d3ac0b3fbbc6a43f82533b6afd16e248a2c542e8dcf1990c4e7c0cb23853b",
      "status": 200,
      "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20&edicion=VES"
     },
     {
      "bytes": 43579,
-     "fetched_at": "2026-12-04T23:18:15Z",
+     "fetched_at": "2026-12-04T23:22:49Z",
      "sha256": "23ef2d020a1e4e2f71a0d3550ef2dd77cd2c0b072e49d12754c953278e4dac42",
      "status": 200,
      "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20&edicion=EXT"
@@ -246,74 +252,74 @@
    "status": "collected"
   },
   "uk_gazette": {
-   "collected_at": "2026-12-04T23:19:18Z",
+   "collected_at": "2026-12-04T23:23:25Z",
    "collector_version": "0.2.0",
    "file": "uk_gazette.jsonl",
-   "file_sha256": "80c3f99e228a8d0b673c91dda6f0244176358959d7eeb72d9e9c4c5d11722199",
+   "file_sha256": "e6ed1174ea67553a289dc62d615993bb84b2a7f2532af995339ae63c3ed39e3b",
    "gazette": "The Gazette, notices of the state and of public bodies",
    "government": "United Kingdom",
-   "items": 52,
+   "items": 42,
    "marked": 0,
    "requests": [
     {
      "bytes": 201274,
-     "fetched_at": "2026-12-04T23:19:21Z",
+     "fetched_at": "2026-12-04T23:23:27Z",
      "sha256": "5bcf06ace372a5591feab4ff8b96ac90ef457771bfafa2226f8a47dd78e08f85",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=1"
     },
     {
      "bytes": 199311,
-     "fetched_at": "2026-12-04T23:19:24Z",
+     "fetched_at": "2026-12-04T23:23:29Z",
      "sha256": "00260aedf44dc9b0290f40b801f17f78e03d537ae5bcf7d6da3e14250e13e281",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=2"
     },
     {
      "bytes": 200559,
-     "fetched_at": "2026-12-04T23:19:27Z",
+     "fetched_at": "2026-12-04T23:23:31Z",
      "sha256": "4ec7d33591a9edaee873709736487df694ff245b071169f5d78bda1955bec534",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=3"
     },
     {
      "bytes": 198322,
-     "fetched_at": "2026-12-04T23:19:29Z",
+     "fetched_at": "2026-12-04T23:23:33Z",
      "sha256": "f830e76c77645f7fb862ffb96d38521dac8995cf34b9568f54b7823cab3d1b6f",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=4"
     },
     {
      "bytes": 202571,
-     "fetched_at": "2026-12-04T23:19:32Z",
+     "fetched_at": "2026-12-04T23:23:35Z",
      "sha256": "94d15efc59b584c1387d0fdcc73d2e843374f9c85690fbe7a94c72ee4738d79a",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=5"
     },
     {
      "bytes": 201066,
-     "fetched_at": "2026-12-04T23:19:35Z",
+     "fetched_at": "2026-12-04T23:23:36Z",
      "sha256": "69ad566eac8e71ba86a0f25c5adb676463def28604b5c0ca40a8aaee655ed5eb",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=6"
     },
     {
      "bytes": 198692,
-     "fetched_at": "2026-12-04T23:19:38Z",
+     "fetched_at": "2026-12-04T23:23:38Z",
      "sha256": "067b82074499be9130a5785e6c8df3917b83b032e3751ef9cf8e3e04df2bf0d3",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=7"
     },
     {
      "bytes": 200756,
-     "fetched_at": "2026-12-04T23:19:40Z",
+     "fetched_at": "2026-12-04T23:23:40Z",
      "sha256": "e62ab428d4bada211da863994971780ca02a5671f4083296519e29fa9e169eea",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=8"
     },
     {
      "bytes": 134907,
-     "fetched_at": "2026-12-04T23:19:43Z",
+     "fetched_at": "2026-12-04T23:23:42Z",
      "sha256": "d49a0c03928bc542a7616db71aae88420959eeb2b9063bd339ce040a59abe7ab",
      "status": 200,
      "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page=9"
