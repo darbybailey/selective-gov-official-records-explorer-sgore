@@ -11,6 +11,48 @@ An official gazette is the journal in which a government publishes its new laws,
 - **It reads slowly.** It waits between requests to the same site and names itself in every request.
 - **It stores the index of an issue**, which is the list of items with their titles, identifiers and links. It does not store the full text of each item.
 
+## Sources in this version
+
+| Name | Government | Gazette | Official service that is read |
+|---|---|---|---|
+| `us_federal_register` | United States | Federal Register | federalregister.gov documents service |
+| `ca_gazette` | Canada | Canada Gazette, Parts I, II and III | gazette.gc.ca index page of each issue |
+| `mx_dof` | Mexico | Diario Oficial de la Federación | dof.gob.mx daily index pages for the morning, evening and extraordinary editions |
+| `br_dou` | Brazil | Diário Oficial da União, Seção 1 | in.gov.br daily reading page. The site refuses automated readers, so nothing is collected. |
+| `ar_boletin` | Argentina | Boletín Oficial de la República Argentina, Primera Sección | boletinoficial.gob.ar daily page of the first section |
+| `eu_official_journal` | European Union | Official Journal of the European Union, L and C series | Publications Office query service |
+| `es_boe` | Spain | Boletín Oficial del Estado | boe.es open data daily summary |
+| `fr_jorf` | France | Journal officiel de la République française | DILA open data folder of daily files |
+| `ch_fedlex` | Switzerland | Bundesblatt and Amtliche Sammlung des Bundesrechts | Fedlex query service |
+| `lu_legilux` | Luxembourg | Journal officiel du Grand-Duché de Luxembourg | Legilux query service |
+| `pl_journals` | Poland | Dziennik Ustaw and Monitor Polski | api.sejm.gov.pl legal acts service |
+| `uk_legislation` | United Kingdom | New legislation | legislation.gov.uk daily feed |
+| `uk_gazette` | United Kingdom | The Gazette, notices of the state and of public bodies | thegazette.co.uk notice feed |
+| `au_legislation` | Australia | Federal Register of Legislation | api.prod.legislation.gov.au titles service |
+
+`data/summary.csv` shows, for each date, which of these sources answered, which found no issue, which refused and which failed.
+
+### First collection
+
+The first collection covered November 20 and 21, 2026 and holds 1,172 records from 11 countries and the European Union. Thirteen of those records carry a mark.
+
+| Source | Items on November 20, 2026 | Items on November 21, 2026 |
+|---|---|---|
+| `us_federal_register` | 111 | no issue |
+| `ca_gazette` | no issue | 22 |
+| `mx_dof` | 19 | no issue |
+| `br_dou` | refused | refused |
+| `ar_boletin` | 62 | no issue |
+| `eu_official_journal` | 39 | no issue |
+| `es_boe` | 282 | 285 |
+| `fr_jorf` | 133 | 86 |
+| `ch_fedlex` | 50 | no issue |
+| `lu_legilux` | 3 | no issue |
+| `pl_journals` | 22 | no issue |
+| `uk_legislation` | 5 | 1 |
+| `uk_gazette` | 42 | no issue |
+| `au_legislation` | 10 | no issue |
+
 ## What it writes
 
 ```
@@ -25,6 +67,8 @@ data/
 
 Each record has these fields: `source`, `government`, `region`, `gazette`, `issue_date`, `issue`, `section`, `issuing_body`, `type`, `native_id`, `title`, `summary`, `official_link`, `document_link`, `record_sha256` and `marks`.
 
+A date that is collected a second time changes a file only when the gazette's issue reads differently. When a later attempt fails or finds nothing, the earlier collection is kept and the manifest notes the later attempt.
+
 ## Hashes
 
 - `record_sha256` in each record is the SHA-256 hash of the record's content fields, written as JSON with sorted keys.
@@ -33,36 +77,23 @@ Each record has these fields: `source`, `government`, `region`, `gazette`, `issu
 
 ## Marks
 
-A mark is a hint that a person should look at a record. Marks are made only from the words of the title and summary, so they can be wrong in both directions. The lists are in `sgore/select.py`.
+A mark is a hint that a person should look at a record. Marks are made only from the words of the title, the summary and the type line of a record, so they can be wrong in both directions. The word lists are in `sgore/select.py` and cover English, Spanish, Portuguese, French, German and Polish to different depths.
 
 | Mark | Meaning |
 |---|---|
 | `names_the_united_states` | A gazette outside the United States names the United States. |
 | `names_a_us_state` | A gazette outside the United States names a United States state. |
 | `trade_measure` | Words such as anti-dumping, tariff, safeguard or export control. |
-| `materials_or_structures` | Words such as steel, aluminium, titanium, rare earths, semiconductors, cement or polymers. |
+| `materials_or_structures` | Words such as steel, aluminium, titanium, rare earths, semiconductors, alloys, cement or polymers. |
 | `aerospace` | Words such as aerospace, aeronautics, spacecraft or satellite. |
-
-## Sources in this version
-
-| Name | Government | Gazette | Official service that is read |
-|---|---|---|---|
-| `us_federal_register` | United States | Federal Register | federalregister.gov documents service |
-| `ca_gazette` | Canada | Canada Gazette, Parts I, II and III | gazette.gc.ca issue index pages |
-| `mx_dof` | Mexico | Diario Oficial de la Federación | dof.gob.mx daily index page |
-| `br_dou` | Brazil | Diário Oficial da União, Seção 1 | in.gov.br daily reading page |
-| `eu_official_journal` | European Union | Official Journal of the European Union | Publications Office query service |
-| `es_boe` | Spain | Boletín Oficial del Estado | boe.es open data daily summary |
-| `pl_journals` | Poland | Dziennik Ustaw and Monitor Polski | api.sejm.gov.pl legal acts service |
-| `uk_legislation` | United Kingdom | legislation.gov.uk, new legislation | legislation.gov.uk daily feed |
-
-`data/summary.csv` shows, for each date, which of these sources answered, which found no issue, which refused and which failed.
 
 ## Run it
 
-On GitHub: open the **Actions** tab, choose **Collect official gazette indexes**, press **Run workflow** and type the dates. The results are committed to the `data` folder.
+**Every day, by itself.** Once this repository's main branch holds the workflow file, GitHub runs the collection every day at 11:23 Coordinated Universal Time for the two days before, and commits the results to the `data` folder. To stop that, delete the two `schedule` lines in `.github/workflows/collect.yml`.
 
-On a computer with Python 3.9 or later (no packages to install):
+**By hand on GitHub.** Open the **Actions** tab, choose **Collect official gazette indexes**, press **Run workflow** and type either a list of dates or the first and last date of a range. A long range is best run one month at a time, because one run may last three hours at most.
+
+**On a computer** with Python 3.9 or later (there are no packages to install):
 
 ```
 python3 -m sgore.collect --dates 2026-11-20,2026-11-21
@@ -70,9 +101,25 @@ python3 -m sgore.collect --from 2026-11-16 --to 2026-11-21 --sources es_boe,pl_j
 python3 -m unittest discover -s tests
 ```
 
+## Official sites that were tested and are not read yet
+
+`tools/probe.py` asks a list of official gazette sites whether they let this collector in. The **Probe official services** workflow runs it on GitHub's machines. The result on December 4, 2026 was:
+
+- **The site allowed the address and sent a page:** Austria, China (State Council policy releases), Colombia, Croatia, Czechia, Denmark, Estonia, Finland, Hong Kong, Ireland, Japan, Kenya, Peru, Portugal, Russia, Saudi Arabia, Singapore, South Africa, Taiwan and Turkey. A reader still has to be written for each one. Several of these sites build their pages inside the browser, so a sent page does not always hold the list of items.
+- **The result differed between two tries:** Italy (the home page was sent, and a search address was rejected), New Zealand (the home page was sent, and a search address was not found) and South Korea (reached once, not reached once).
+- **The site refuses automated readers, or its `robots.txt` forbids the address:** Belgium, Brazil, Chile, China (Ministry of Commerce policy releases), the Netherlands, Norway and the Philippines.
+- **The site could not be reached from GitHub's machines:** Germany and India.
+- **The site answered with an error:** Sweden (status 403) and Uruguay (status 404 for the address that was tried).
+
+For the sites that refuse, a person can still read the gazette in a browser, and some offer registered access to their data.
+
 ## Limits
 
+- The collector stores the index of each issue as the gazette publishes it. Gazettes name people in appointments, honours and enforcement notices, and those titles are stored as published. From the United Kingdom's Gazette, only notices of the state and of public bodies are collected (notice codes 1100 to 2299). Insolvency notices, notices about private persons such as bankruptcy orders and the estates of people who have died, and the mixed notices of code 2300 and above are left out.
+- For the United States, only the Federal Register is read. The registers of the states and territories are not covered.
+- France's open data folder keeps daily files for a few weeks. An older date is reported as failed, with a note that says so.
+- Brazil's official site refuses automated readers. Its data service for registered users is not used here.
+- Titles are stored in the gazette's own language. Switzerland's titles are stored in German.
 - A source can change its service at any time. The manifest of each date says what happened.
 - The `robots.txt` check does not understand wildcard rules, so it reads those rules as plain text.
 - Marks are hints, not findings.
-- Many gazettes are not covered yet, among them France, Germany, Italy, the Netherlands, Switzerland, Argentina, Chile, Colombia, Peru, India, Japan, South Korea, Australia, New Zealand and South Africa.

@@ -262,6 +262,8 @@ class Sources(unittest.TestCase):
         self.assertEqual((found[1]["section"], found[1]["issuing_body"]), ("LOIS", ""))
         self.assertEqual(len(reader.log), 2)  # the second file of the day is not opened
         self.assertEqual(sources.fr_jorf(FakeReader({folder: (200, listing)}), "2026-11-23"), [])
+        with self.assertRaises(IOError):  # the folder no longer holds a daily file for a date this old
+            sources.fr_jorf(FakeReader({folder: (200, listing)}), "2026-06-01")
 
     def test_switzerland_and_luxembourg_acts(self):
         swiss = ('"act","lang","title"\n'

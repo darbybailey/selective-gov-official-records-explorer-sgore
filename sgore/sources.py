@@ -384,7 +384,13 @@ def fr_jorf(reader, day):
     folder = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
     status, body = reader.get(folder, reuse=True)
     _answered(status)
-    names = sorted(set(re.findall(r'href="(JORF_%s-\d+\.tar\.gz)"' % day.replace("-", ""), decode(body))))
+    listing, stamp = decode(body), day.replace("-", "")
+    names = sorted(set(re.findall(r'href="(JORF_%s-\d+\.tar\.gz)"' % stamp, listing)))
+    oldest = min(re.findall(r'href="JORF_(\d{8})-\d+\.tar\.gz"', listing), default="")
+    if not names and oldest and stamp < oldest:
+        # The folder keeps daily files for a few weeks only. Older issues are inside one large yearly file.
+        raise IOError("the open data folder holds daily files from %s-%s-%s onwards, and this date is earlier"
+                      % (oldest[:4], oldest[4:6], oldest[6:]))
     for name in names:
         status, archive = reader.get(folder + name)
         _answered(status)
