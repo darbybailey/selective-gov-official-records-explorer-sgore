@@ -61,113 +61,103 @@ def sparql(label, endpoint, query):
 
 
 def main():
-    cdm = ("PREFIX cdm: <http://publications.europa.eu/ontology/cdm#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> ")
-    sparql("eu acts published that day", "https://publications.europa.eu/webapi/rdf/sparql", cdm + """
-        SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
-          ?work cdm:official-journal-act_date_publication "%s"^^xsd:date .
-          OPTIONAL { ?work cdm:resource_legal_id_celex ?celex }
-          OPTIONAL { ?work cdm:resource_legal_eli ?eli }
-          OPTIONAL { ?work cdm:official-journal-act_part_of_collection_document ?collection }
-          OPTIONAL { ?expression cdm:expression_belongs_to_work ?work ;
-                     cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
-                     cdm:expression_title ?title }
-          OPTIONAL { ?work cdm:work_title ?worktitle }
-        } ORDER BY ?celex LIMIT 400""" % DAY)
-
-    jolux = "PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
-    for name, endpoint in (("ch fedlex", "https://fedlex.data.admin.ch/sparqlendpoint"),
-                           ("lu legilux", "https://data.legilux.public.lu/sparqlendpoint")):
-        sparql(name + " properties that carry the date", endpoint,
-               'PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT ?p (COUNT(?s) AS ?n) WHERE { ?s ?p "%s"^^xsd:date } GROUP BY ?p ORDER BY DESC(?n) LIMIT 25' % DAY)
-        sparql(name + " things published that day", endpoint, jolux + """
-            SELECT DISTINCT ?s ?type ?lang ?title WHERE {
-              ?s jolux:publicationDate "%s"^^xsd:date .
-              OPTIONAL { ?s a ?type }
-              OPTIONAL { ?s jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
-            } LIMIT 40""" % DAY)
-
-    body = get("mx dof index", "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20")
-    if body:
-        links(body, r"nota_detalle\.php", 14, around="nota_detalle.php")
+    for edition in ("MAT", "VES", "EXT"):
+        body = get("mx dof index, edition " + edition, "https://dof.gob.mx/index_111.php?year=2026&month=11&day=20&edicion=" + edition)
+        if body:
+            links(body, r"nota_detalle\.php", 3)
     body = get("mx sidof notes", "https://sidofqa.segob.gob.mx/dof/sidof/notas/20-11-2026")
     if body:
         data = json.loads(body)
-        print("   keys: %s" % {k: (len(v) if isinstance(v, list) else v) for k, v in data.items()})
-        for key, value in data.items():
-            if isinstance(value, list) and value and isinstance(value[0], dict) and "codNota" in value[0]:
-                print("   first of %s: %s" % (key, json.dumps(value[0], ensure_ascii=False)[:1500]))
-                break
+        for entry in (data.get("NotasMatutinas") or [])[:3]:
+            print("   morning: %s" % json.dumps(entry, ensure_ascii=False)[:900])
 
-    body = get("uk the gazette", "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s&results-page-size=3" % (DAY, DAY))
-    if body:
-        data = json.loads(body)
-        print("   keys: %s" % {k: (len(v) if isinstance(v, list) else str(v)[:120]) for k, v in data.items()})
-        print("   first entry: %s" % json.dumps((data.get("entry") or [{}])[0], ensure_ascii=False)[:2600])
+    for name in ("JORF_20261120-004838.tar.gz", "JORF_20261120-222218.tar.gz"):
+        archive = get("fr jorf file " + name, "https://echanges.dila.gouv.fr/OPENDATA/JORF/" + name)
+        if not archive:
+            continue
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as tar:
+            members = [m for m in tar.getmembers() if m.isfile()]
+            print("   %d files inside" % len(members))
+            kinds = {}
+            for m in members:
+                key = re.sub(r"\d+", "#", "/".join(m.name.split("/")[:7]))
+                kinds[key] = kinds.get(key, 0) + 1
+            for key, count in sorted(kinds.items())[:20]:
+                print("   %5d  %s" % (count, key))
+            containers = [m for m in members if "JORFCONT" in m.name.rsplit("/", 1)[-1]]
+            for m in containers[:6]:
+                text = decode(tar.extractfile(m).read())
+                print("   CONTAINER %s (%d chars) dates %s" % (m.name, len(text), re.findall(r"<DATE_PUBLI>([^<]+)", text)))
+            for m in containers[:1]:
+                text = " ".join(decode(tar.extractfile(m).read()).split())
+                print("   HEAD: " + text[:1500])
+                at = text.find("<LIEN_TXT")
+                print("   AROUND FIRST LINK: " + text[max(0, at - 900):at + 900])
+            for m in [m for m in members if "JORFTEXT" in m.name.rsplit("/", 1)[-1]][:1]:
+                print("   TEXT FILE %s: %s" % (m.name, " ".join(decode(tar.extractfile(m).read()).split())[:1300]))
 
-    body = get("au titles", "https://api.prod.legislation.gov.au/v1/titles?$top=1&$orderby=makingDate%20desc")
-    if body:
-        print("   " + decode(body)[:1700])
-    body = get("au metadata", "https://api.prod.legislation.gov.au/v1/$metadata")
-    if body:
-        text = decode(body)
-        for name in re.findall(r'<EntitySet Name="([^"]+)"', text):
-            print("   entity set: " + name)
-        for kind in ("Version", "Title", "Registration"):
-            match = re.search(r'<EntityType Name="%s">(.*?)</EntityType>' % kind, text, re.DOTALL)
-            if match:
-                print("   %s: %s" % (kind, ", ".join(re.findall(r'<Property Name="([^"]+)" Type="([^"]+)"', match.group(1))[i][0] + ":" + re.findall(r'<Property Name="([^"]+)" Type="([^"]+)"', match.group(1))[i][1].replace("Edm.", "") for i in range(len(re.findall(r'<Property Name="([^"]+)" Type="([^"]+)"', match.group(1)))))))
-    body = get("au versions by start date", "https://api.prod.legislation.gov.au/v1/versions?$top=2&$filter=" + urllib.parse.quote("registeredAt ge %sT00:00:00Z and registeredAt lt 2026-11-21T00:00:00Z" % DAY))
+    start = urllib.parse.quote("asMadeRegisteredAt ge 2026-11-20T00:00:00 and asMadeRegisteredAt lt 2026-11-21T00:00:00")
+    body = get("au titles registered that day", "https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=3&$select=id,name,collection,asMadeRegisteredAt,makingDate&$orderby=asMadeRegisteredAt&$filter=" + start)
     if body:
         print("   " + decode(body)[:1500])
-
-    body = get("ar boletin oficial", "https://www.boletinoficial.gob.ar/seccion/primera/20261120")
-    if body:
-        links(body, r"detalleAviso", 10, around="detalleAviso")
-
-    body = get("at ris", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth&Kundmachung.Von=%s&Kundmachung.Bis=%s" % (DAY, DAY))
-    if body:
-        print("   " + decode(body)[:1800])
-
-    body = get("fr jorf folder", "https://echanges.dila.gouv.fr/OPENDATA/JORF/")
-    if body:
-        names = re.findall(r'href="(JORF_2026(?:1119|1120|1121|1122)[^"]+)"', decode(body))
-        print("   files: %s" % names)
-        for name in [n for n in names if "20261120" in n][:1]:
-            archive = get("fr jorf file " + name, "https://echanges.dila.gouv.fr/OPENDATA/JORF/" + name)
-            if archive:
-                with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
-                    members = [m for m in tar.getmembers() if m.isfile()]
-                    print("   %d files inside" % len(members))
-                    kinds = {}
-                    for m in members:
-                        key = re.sub(r"\d+", "#", "/".join(m.name.split("/")[:6]))
-                        kinds[key] = kinds.get(key, 0) + 1
-                    for key, count in sorted(kinds.items())[:25]:
-                        print("   %5d  %s" % (count, key))
-                    for m in [m for m in members if "/conteneur/" in m.name or "CONT" in m.name.rsplit("/", 1)[-1]][:2]:
-                        print("   CONTAINER %s: %s" % (m.name, " ".join(decode(tar.extractfile(m).read()).split())[:3000]))
 
     body = get("ca gazette part 1 index", "https://gazette.gc.ca/rp-pr/p1/2026/2026-11-21/html/index-eng.html")
     if body:
         page = decode(body)
         at = page.find("commis-eng.html#cs1")
-        print("   RAW: " + " ".join(page[max(0, at - 900):at + 2600].split()))
+        print("   RAW: " + " ".join(page[max(0, at - 700):at + 1900].split()))
+        at = page.find("commis-eng.html#cs3")
+        print("   RAW 2: " + " ".join(page[max(0, at - 500):at + 500].split()))
+        print("   charset marks: %s, bad bytes: %d" % (re.findall(r"charset=[^\"'> ]+", page[:3000]), body.decode("utf-8", "replace").count(chr(0xFFFD))))
 
-    for label, url, pattern in (
-            ("jp kanpo", "https://www.kanpo.go.jp/", r"."),
-            ("tr resmi gazete", "https://www.resmigazete.gov.tr/eskiler/2026/11/20261120.htm", r"."),
-            ("pe el peruano", "https://diariooficial.elperuano.pe/Normas", r"."),
-            ("sg egazette", "https://www.egazette.gov.sg/", r"."),
-            ("hk gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php", r"."),
-            ("tw gazette", "https://gazette.nat.gov.tw/egFront/index.do", r"."),
-            ("cn mofcom", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html", r"."),
-            ("cn state council policy", "https://www.gov.cn/zhengce/zuixin/", r"."),
-            ("uy impo", "https://www.impo.com.uy/diariooficial/2026/11/20", r"."),
-            ("hr narodne novine", "https://narodne-novine.nn.hr/", r"."),
-            ("cz e-sbirka", "https://www.e-sbirka.cz/", r".")):
+    body = get("uk the gazette, 100 a page", "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s&results-page-size=100" % (DAY, DAY))
+    if body:
+        data = json.loads(body)
+        print("   total %s, page size %s, entries %d" % (data.get("f:total"), data.get("f:page-size"), len(data.get("entry") or [])))
+        print("   feed links: %s" % [(l.get("@rel"), l.get("@href")) for l in data.get("link") or []])
+        codes = {}
+        for entry in data.get("entry") or []:
+            key = "%s %s" % (entry.get("f:notice-code"), (entry.get("category") or {}).get("@term") if isinstance(entry.get("category"), dict) else entry.get("category"))
+            codes[key] = codes.get(key, 0) + 1
+        print("   codes on this page: %s" % sorted(codes.items()))
+        for entry in data.get("entry") or []:
+            if str(entry.get("f:notice-code", ""))[:2] in ("11", "12", "14", "15", "16", "18", "21", "23"):
+                print("   a public notice: %s" % json.dumps({k: v for k, v in entry.items() if k != "link"}, ensure_ascii=False)[:900])
+                break
+
+    jolux = "PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
+    for name, endpoint in (("ch fedlex", "https://fedlex.data.admin.ch/sparqlendpoint"), ("lu legilux", "https://data.legilux.public.lu/sparqlendpoint")):
+        body = get(name + " acts published that day", endpoint + "?" + urllib.parse.urlencode({"format": "application/sparql-results+json", "query": jolux + """
+            SELECT DISTINCT ?act ?lang ?title WHERE {
+              ?act jolux:publicationDate "%s"^^xsd:date ; a jolux:Act .
+              OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
+            } ORDER BY ?act LIMIT 5000""" % DAY}))
+        if body:
+            rows = json.loads(body)["results"]["bindings"]
+            acts = sorted({r["act"]["value"] for r in rows})
+            print("   %d rows, %d acts, languages %s" % (len(rows), len(acts), sorted({r.get("lang", {}).get("value", "")[-3:] for r in rows})))
+            print("   kinds: %s" % sorted({re.sub(r"\d+", "#", a) for a in acts}))
+
+    for label, url in (
+            ("jp kanpo", "https://www.kanpo.go.jp/"),
+            ("tr resmi gazete", "https://www.resmigazete.gov.tr/eskiler/2026/11/20261120.htm"),
+            ("pe el peruano", "https://diariooficial.elperuano.pe/Normas"),
+            ("sg egazette", "https://www.egazette.gov.sg/"),
+            ("hk gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php"),
+            ("tw gazette", "https://gazette.nat.gov.tw/egFront/index.do"),
+            ("cn mofcom", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html"),
+            ("cn state council policy", "https://www.gov.cn/zhengce/zuixin/"),
+            ("uy impo", "https://www.impo.com.uy/diariooficial/2026/11/20"),
+            ("hr narodne novine", "https://narodne-novine.nn.hr/"),
+            ("cz e-sbirka", "https://www.e-sbirka.cz/"),
+            ("ie irish statute book", "https://www.irishstatutebook.ie/eli/2026/si/"),
+            ("za gov gazettes", "https://www.gov.za/documents/government-gazettes"),
+            ("nz legislation", "https://www.legislation.govt.nz/"),
+            ("il reshumot", "https://www.gov.il/he/departments/official_gazette"),
+            ("ke kenya law gazette", "https://new.kenyalaw.org/gazettes/2026")):
         body = get(label, url)
         if body:
-            links(body, pattern, 9)
+            links(body, r".", 7)
 
     print("\n== why some robots.txt files could not be read")
     for site in ("https://www.dof.gob.mx", "https://www.recht.bund.de", "https://egazette.gov.in", "https://gwanbo.go.kr"):
