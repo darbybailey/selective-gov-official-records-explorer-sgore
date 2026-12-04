@@ -28,7 +28,9 @@ def _any(patterns, flags=ANY_CASE):
 
 
 UNITED_STATES = [
-    _any([r"\bunited states\b", r"\bestados unidos\b", r"\b[ée]tats-unis\b", r"\bstany zjednoczone\b",
+    # Mexico's own official name is Estados Unidos Mexicanos, so those words are not counted.
+    _any([r"\bunited states\b", r"\bestados unidos\b(?!\s+mexicanos)", r"\b[ée]tats-unis\b(?!\s+(?:du\s+mexique|mexicains))",
+          r"\bstany zjednoczone\b(?!\s+meksyku)",
           r"\bstan[óo]w zjednoczonych\b", r"\bstanami zjednoczonymi\b", r"\bvereinigten? staaten\b", r"\bstati uniti\b",
           r"\bverenigde staten\b"]),
     _any([r"\bUSA\b", r"\bU\.S\.", r"\bEE\. ?UU\."], re.UNICODE),  # these three are matched in capital letters only

@@ -143,17 +143,19 @@ class Sources(unittest.TestCase):
             return json.dumps({"f:total": str(total), "entry": entries})
 
         def notice(number, code, term, title):
+            words = "private words that are not stored" if int(code) >= 2300 else "The opening words of notice %d &amp; more" % number
             return {"id": "https://www.thegazette.co.uk/id/notice/%d" % number, "f:notice-code": code, "title": title,
-                    "category": {"@term": term}, "content": "<div>private words that are not stored</div>"}
+                    "category": {"@term": term}, "content": "<div><p>%s</p></div>" % words}
 
         base = "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-20&end-publish-date=2026-11-20&results-page-size=100&results-page="
         first = [notice(1, "1104", "Honours and Awards", "Central Chancery of the Orders of Knighthood"),
-                 notice(2, "2503", "Bankruptcy Orders", "A private person")] + [notice(n, "2903", "Deceased Estates", "A private person") for n in range(3, 101)]
+                 notice(2, "2503", "Bankruptcy Orders", "A private person"), notice(102, "2301", "Other Notices", "Other Notices")] + [notice(n, "2903", "Deceased Estates", "A private person") for n in range(3, 100)]
         reader = FakeReader({base + "1": (200, page(first, 101)), base + "2": (200, page(notice(101, "1501", "Road Traffic Acts", "A road order"), 101))})
         found = sources.uk_gazette(reader, "2026-11-20")
         self.assertEqual([(r["native_id"], r["type"]) for r in found], [("1", "Honours and Awards"), ("101", "Road Traffic Acts")])
         self.assertEqual(found[0]["official_link"], "https://www.thegazette.co.uk/notice/1")
-        self.assertEqual(found[0]["summary"], "")
+        self.assertEqual(found[0]["summary"], "The opening words of notice 1 & more")
+        self.assertNotIn("private", json.dumps(found))
         self.assertEqual(len(reader.log), 2)
 
     def test_canada_reads_the_headings_above_each_notice(self):
@@ -228,6 +230,11 @@ class Sources(unittest.TestCase):
         self.assertEqual(found[2]["official_link"], "http://data.europa.eu/eli/C/2026/6155/oj")
         with self.assertRaises(IOError):
             sources.eu_official_journal(FakeReader({"https://publications.europa.eu/": (200, "<html>an error page</html>")}), "2026-11-20")
+        as_json = json.dumps({"results": {"bindings": [{"celex": {"value": "32026R2560"}, "title": {"value": "A regulation"}}]}})
+        endpoint = "https://publications.europa.eu/webapi/rdf/sparql?"
+        reader = FakeReader({endpoint: (500, "Virtuoso 22023 Error")})
+        reader.get = lambda url, headers=None, reuse=False: (200, as_json.encode()) if "sparql-results%2Bjson" in url else (500, b"Virtuoso 22023 Error")
+        self.assertEqual([r["title"] for r in sources.eu_official_journal(reader, "2026-11-20")], ["A regulation"])
 
     def test_france_reads_the_issue_inside_the_archive(self):
         issue = ('<?xml version="1.0" encoding="UTF-8"?><JO><META><META_COMMUN><ID>JORFCONT000055111379</ID></META_COMMUN><META_SPEC><META_CONTENEUR>'
@@ -294,6 +301,7 @@ class Marks(unittest.TestCase):
         self.assertIn("materials_or_structures", self.mark("Derecho antidumping sobre aceros planos"))
         self.assertIn("trade_measure", self.mark("Derecho antidumping sobre aceros planos"))
         self.assertIn("names_the_united_states", self.mark("Acuerdo con los Estados Unidos de América"))
+        self.assertNotIn("names_the_united_states", self.mark("Tratado entre la República de Colombia y los Estados Unidos Mexicanos"))
         self.assertIn("names_a_us_state", self.mark("Importación de aves de Texas"))
         self.assertNotIn("names_a_us_state", self.mark("Gobierno del Estado de Baja California"))
         self.assertNotIn("materials_or_structures", self.mark("Zarządzenie w sprawie instalacji"))

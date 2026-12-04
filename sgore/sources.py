@@ -95,14 +95,27 @@ def anchors(page):
 
 
 def sparql(reader, endpoint, query, columns):
-    """Ask a public query service a question and return the rows of its answer as dictionaries."""
-    url = endpoint + "?" + urllib.parse.urlencode({"query": query, "format": "text/csv"})
-    status, body = reader.get(url)
-    _answered(status)
-    table = csv.DictReader(io.StringIO(decode(body)))
-    if not set(columns) <= set(table.fieldnames or []):
-        raise IOError("the query service did not answer with the table that was asked for")
-    return list(table)
+    """Ask a public query service a question and return the rows of its answer as dictionaries.
+
+    The answer is asked for as a table of comma-separated values first, and as JSON if that does not work.
+    """
+    problems = []
+    for kind in ("text/csv", "application/sparql-results+json"):
+        status, body = reader.get(endpoint + "?" + urllib.parse.urlencode({"query": query, "format": kind}))
+        text = decode(body)
+        if status != 200:
+            problems.append("status %d: %s" % (status, clean(text)[:160]))
+        elif kind == "text/csv":
+            table = csv.DictReader(io.StringIO(text))
+            if set(columns) <= set(table.fieldnames or []):
+                return list(table)
+            problems.append("the answer was not the table that was asked for")
+        else:
+            try:
+                return [{name: cell.get("value", "") for name, cell in row.items()} for row in json.loads(text)["results"]["bindings"]]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                problems.append("the answer was not the table that was asked for")
+    raise IOError("the query service did not answer the question (%s)" % "; ".join(problems))
 
 
 # ---------------------------------------------------------------- United States: Federal Register
@@ -258,7 +271,7 @@ SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
              cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
              cdm:expression_title ?title }
   OPTIONAL { ?work cdm:work_title ?worktitle }
-} ORDER BY ?celex LIMIT 10000"""
+} LIMIT 10000"""
 EU_SERIES = {"OJ-L": "L series (legislation)", "OJ-C": "C series (information and notices)"}
 
 
@@ -389,7 +402,7 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 SELECT DISTINCT ?act ?lang ?title WHERE {
   ?act jolux:publicationDate "%s"^^xsd:date ; a jolux:Act .
   OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
-} ORDER BY ?act LIMIT 20000"""
+} LIMIT 10000"""
 
 
 def jolux_acts(reader, endpoint, day, languages):
@@ -483,11 +496,11 @@ def uk_legislation(reader, day):
 
 # ---------------------------------------------------------------- United Kingdom: The Gazette
 
-# Notice codes below 2400 are notices of the state and of public bodies: state, Parliament, church, public
-# finance, transport, planning, health, environment, water, agriculture, energy, post and other notices.
-# Codes from 2400 are insolvency notices and notices about private persons, such as bankruptcy orders and
-# the estates of people who have died. Those are not collected.
-UK_GAZETTE_FIRST_CODE_NOT_COLLECTED = 2400
+# Notice codes from 1100 to 2299 are notices of the state and of public bodies: state, Parliament, church,
+# public finance, transport, planning, health, environment, water, agriculture, energy, post and telecommunications.
+# Codes from 2300 are mixed notices, insolvency notices and notices about private persons, such as bankruptcy
+# orders and the estates of people who have died. Those are not collected.
+UK_GAZETTE_FIRST_CODE_NOT_COLLECTED = 2300
 
 
 def uk_gazette(reader, day):
@@ -508,10 +521,13 @@ def uk_gazette(reader, day):
                 continue
             seen.add(number)
             category = entry.get("category")
+            # The feed gives the name of the category as the title, and the first words of the notice as its content.
+            opening = html.unescape(re.sub(r"<[^>]+>", " ", _text(entry.get("content"))))
             found.append(record(
                 source="uk_gazette", government="United Kingdom", region=EUROPE, gazette="The Gazette", issue_date=day,
                 section="Notice code " + code, type=_text(category.get("@term") if isinstance(category, dict) else category),
-                native_id=number, title=_text(entry.get("title")), official_link="https://www.thegazette.co.uk/notice/" + number))
+                native_id=number, title=_text(entry.get("title")), summary=opening,
+                official_link="https://www.thegazette.co.uk/notice/" + number))
         if not entries or page * 100 >= int(data.get("f:total") or 0):
             break
         page += 1
