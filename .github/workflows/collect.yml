@@ -1,0 +1,60 @@
+name: Collect official gazette indexes
+
+# Two ways to start a collection:
+# 1. In the Actions tab, choose this workflow, press "Run workflow" and type the dates.
+# 2. On a branch whose name starts with claude/, change requests/dates.txt or the collector itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: "Dates to collect, as YYYY-MM-DD separated by commas"
+        required: true
+      sources:
+        description: "Source names separated by commas (leave blank for all)"
+        required: false
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "requests/dates.txt"
+      - "sgore/**"
+      - ".github/workflows/collect.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the checks that need no internet
+        run: python -m unittest discover -s tests
+      - name: Collect
+        env:
+          DATES: ${{ github.event.inputs.dates }}
+          SOURCES: ${{ github.event.inputs.sources }}
+        run: |
+          if [ -z "$DATES" ]; then
+            DATES="$(grep -v '^#' requests/dates.txt | tr '\n' ',')"
+          fi
+          python -m sgore.collect --dates "$DATES" --sources "$SOURCES" --out data
+      - name: Commit what was collected
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -m "Collect official gazette indexes ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push || (git pull --rebase origin "$GITHUB_REF_NAME" && git push)
+          fi
