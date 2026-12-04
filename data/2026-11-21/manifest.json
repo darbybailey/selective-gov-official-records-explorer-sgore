@@ -1,7 +1,43 @@
 {
  "date": "2026-11-21",
- "selected": 0,
+ "selected": 2,
  "sources": {
+  "ar_boletin": {
+   "collected_at": "2026-12-04T23:19:54Z",
+   "collector_version": "0.2.0",
+   "gazette": "Boletín Oficial de la República Argentina, Primera Sección",
+   "government": "Argentina",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 247708,
+     "fetched_at": "2026-12-04T23:19:59Z",
+     "sha256": "3a0447ad221e2e826d6ce9b4144e37884d7cb4d052fb97cfd0e16638fe44bce4",
+     "status": 200,
+     "url": "https://www.boletinoficial.gob.ar/seccion/primera/20261121"
+    }
+   ],
+   "status": "no items found"
+  },
+  "au_legislation": {
+   "collected_at": "2026-12-04T23:20:06Z",
+   "collector_version": "0.2.0",
+   "gazette": "Federal Register of Legislation",
+   "government": "Australia",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 153,
+     "fetched_at": "2026-12-04T23:20:07Z",
+     "sha256": "f988d229a1f13e0b6aa76dea3c912bda679f562da85aeedf2a3cf7c11b78d96a",
+     "status": 200,
+     "url": "https://api.prod.legislation.gov.au/v1/titles?$count=true&$top=200&$select=id,name,collection,makingDate,asMadeRegisteredAt&$orderby=asMadeRegisteredAt&$filter=asMadeRegisteredAt%20ge%202026-11-21T00%3A00%3A00%20and%20asMadeRegisteredAt%20lt%202026-11-22T00%3A00%3A00"
+    }
+   ],
+   "status": "no items found"
+  },
   "br_dou": {
    "collected_at": "2026-12-04T22:54:52Z",
    "collector_version": "0.1.0",
@@ -12,38 +48,56 @@
    "status": "refused"
   },
   "ca_gazette": {
-   "collected_at": "2026-12-04T22:54:49Z",
-   "collector_version": "0.1.0",
+   "collected_at": "2026-12-04T23:19:46Z",
+   "collector_version": "0.2.0",
    "file": "ca_gazette.jsonl",
-   "file_sha256": "0c7fb2ef823630c3d5454401fa3635b5fe3ea023f3f39b7752599f39433d2fd4",
+   "file_sha256": "9c3e9fa681ef64d9319db8d0bde36318ee95167af4b1a22b710863f2ee3feba0",
    "gazette": "Canada Gazette, Parts I, II and III",
    "government": "Canada",
-   "items": 25,
-   "marked": 0,
+   "items": 22,
+   "marked": 2,
    "requests": [
     {
      "bytes": 19023,
-     "fetched_at": "2026-12-04T22:54:49Z",
+     "fetched_at": "2026-12-04T23:19:46Z",
      "sha256": "cc5a6897745c2b39ec60afc422290e8af170326022fd2ee6ccd27eec6be80638",
      "status": 200,
      "url": "https://gazette.gc.ca/rp-pr/p1/2026/2026-11-21/html/index-eng.html"
     },
     {
      "bytes": 3741,
-     "fetched_at": "2026-12-04T22:54:51Z",
+     "fetched_at": "2026-12-04T23:19:48Z",
      "sha256": "fac09fbd776f03ca74a2a6fbafe17f46caa346a89980ca75e44b1aca40dd9d02",
      "status": 200,
      "url": "https://gazette.gc.ca/rp-pr/p2/2026/2026-11-21/html/index-eng.html"
     },
     {
      "bytes": 3741,
-     "fetched_at": "2026-12-04T22:54:52Z",
+     "fetched_at": "2026-12-04T23:19:50Z",
      "sha256": "fac09fbd776f03ca74a2a6fbafe17f46caa346a89980ca75e44b1aca40dd9d02",
      "status": 200,
      "url": "https://gazette.gc.ca/rp-pr/p3/2026/2026-11-21/html/index-eng.html"
     }
    ],
    "status": "collected"
+  },
+  "ch_fedlex": {
+   "collected_at": "2026-12-04T23:20:01Z",
+   "collector_version": "0.2.0",
+   "gazette": "Bundesblatt and Amtliche Sammlung des Bundesrechts",
+   "government": "Switzerland",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 21,
+     "fetched_at": "2026-12-04T23:20:01Z",
+     "sha256": "3170179d172e9efc68513183da75f51a60c266c116e18d06fa8a1d77d05a64ee",
+     "status": 200,
+     "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-21%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+ORDER+BY+%3Fact+LIMIT+20000&format=text%2Fcsv"
+    }
+   ],
+   "status": "no items found"
   },
   "es_boe": {
    "collected_at": "2026-12-04T22:54:53Z",
@@ -83,14 +137,83 @@
    ],
    "status": "no items found"
   },
+  "fr_jorf": {
+   "collected_at": "2026-12-04T23:20:00Z",
+   "collector_version": "0.2.0",
+   "file": "fr_jorf.jsonl",
+   "file_sha256": "4d133839fb8aceeb9cfb3236c807c71d8266a9f79149c3e349d1464b41b55862",
+   "gazette": "Journal officiel de la République française",
+   "government": "France",
+   "items": 86,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 9768,
+     "fetched_at": "2026-12-04T23:18:32Z",
+     "reused": true,
+     "sha256": "bb88de9f94ccb4b08094baefaa1797f352d7f6ee2a1bd1bd8d20620df1cc22a5",
+     "status": 200,
+     "url": "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+    },
+    {
+     "bytes": 204835,
+     "fetched_at": "2026-12-04T23:20:01Z",
+     "sha256": "ae1b5b8147206cbacd985c412b762eac4f3f9a846a926b4a76d06a7b4a4a2a40",
+     "status": 200,
+     "url": "https://echanges.dila.gouv.fr/OPENDATA/JORF/JORF_20261121-010907.tar.gz"
+    }
+   ],
+   "status": "collected"
+  },
+  "lu_legilux": {
+   "collected_at": "2026-12-04T23:20:01Z",
+   "collector_version": "0.2.0",
+   "gazette": "Journal officiel du Grand-Duché de Luxembourg",
+   "government": "Luxembourg",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 21,
+     "fetched_at": "2026-12-04T23:20:02Z",
+     "sha256": "3170179d172e9efc68513183da75f51a60c266c116e18d06fa8a1d77d05a64ee",
+     "status": 200,
+     "url": "https://data.legilux.public.lu/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-11-21%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+ORDER+BY+%3Fact+LIMIT+20000&format=text%2Fcsv"
+    }
+   ],
+   "status": "no items found"
+  },
   "mx_dof": {
-   "collected_at": "2026-12-04T22:54:52Z",
-   "collector_version": "0.1.0",
+   "collected_at": "2026-12-04T23:19:50Z",
+   "collector_version": "0.2.0",
    "gazette": "Diario Oficial de la Federación",
    "government": "Mexico",
-   "note": "robots.txt could not be read (URLError)",
-   "requests": [],
-   "status": "refused"
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 46178,
+     "fetched_at": "2026-12-04T23:19:50Z",
+     "sha256": "9e33229fd60d4342bf9dc001425068c290ddf74ecc0a63b2562dfdc19c5cb0c9",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=21&edicion=MAT"
+    },
+    {
+     "bytes": 46178,
+     "fetched_at": "2026-12-04T23:19:52Z",
+     "sha256": "9e33229fd60d4342bf9dc001425068c290ddf74ecc0a63b2562dfdc19c5cb0c9",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=21&edicion=VES"
+    },
+    {
+     "bytes": 43579,
+     "fetched_at": "2026-12-04T23:19:54Z",
+     "sha256": "23ef2d020a1e4e2f71a0d3550ef2dd77cd2c0b072e49d12754c953278e4dac42",
+     "status": 200,
+     "url": "https://dof.gob.mx/index_111.php?year=2026&month=11&day=21&edicion=EXT"
+    }
+   ],
+   "status": "no items found"
   },
   "pl_journals": {
    "collected_at": "2026-12-04T22:54:54Z",
@@ -113,6 +236,31 @@
      "sha256": "181ffcddc17e621fdeb9e248980612e52986c17f632325e81b2bf5e99cf3ea33",
      "status": 200,
      "url": "https://api.sejm.gov.pl/eli/acts/MP/2026"
+    }
+   ],
+   "status": "no items found"
+  },
+  "uk_gazette": {
+   "collected_at": "2026-12-04T23:20:02Z",
+   "collector_version": "0.2.0",
+   "gazette": "The Gazette, notices of the state and of public bodies",
+   "government": "United Kingdom",
+   "items": 0,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 198892,
+     "fetched_at": "2026-12-04T23:20:04Z",
+     "sha256": "660b6d1e76340cb12f348f000ce84be6eb794968bf36f834607d66d0ae27f6d1",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-21&end-publish-date=2026-11-21&results-page-size=100&results-page=1"
+    },
+    {
+     "bytes": 197055,
+     "fetched_at": "2026-12-04T23:20:06Z",
+     "sha256": "6bd5f27425c0debecd9f4b5c1f41191d8159632cfd5eee6596c147f22c1bbdb7",
+     "status": 200,
+     "url": "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=2026-11-21&end-publish-date=2026-11-21&results-page-size=100&results-page=2"
     }
    ],
    "status": "no items found"
