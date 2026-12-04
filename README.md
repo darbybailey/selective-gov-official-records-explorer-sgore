@@ -32,26 +32,28 @@ An official gazette is the journal in which a government publishes its new laws,
 
 `data/summary.csv` shows, for each date, which of these sources answered, which found no issue, which refused and which failed.
 
-### First collection
+### Collections so far
 
-The first collection covered November 20 and 21, 2026 and holds 1,172 records from 11 countries and the European Union. Thirteen of those records carry a mark.
+Every day from November 1 to November 21, 2026 is collected: 9,894 records from 11 countries and the European Union. Of those records, 177 carry a mark. Every record hash and every file hash was recomputed after the collection and matched.
 
-| Source | Items on November 20, 2026 | Items on November 21, 2026 |
+| Source | Days with an issue | Items |
 |---|---|---|
-| `us_federal_register` | 111 | no issue |
-| `ca_gazette` | no issue | 22 |
-| `mx_dof` | 19 | no issue |
-| `br_dou` | refused | refused |
-| `ar_boletin` | 62 | no issue |
-| `eu_official_journal` | 39 | no issue |
-| `es_boe` | 282 | 285 |
-| `fr_jorf` | 133 | 86 |
-| `ch_fedlex` | 50 | no issue |
-| `lu_legilux` | 3 | no issue |
-| `pl_journals` | 22 | no issue |
-| `uk_legislation` | 5 | 1 |
-| `uk_gazette` | 42 | no issue |
-| `au_legislation` | 10 | no issue |
+| `us_federal_register` | 14 | 1,438 |
+| `ca_gazette` | 5 | 100 |
+| `mx_dof` | 14 | 212 |
+| `br_dou` | refused on all 21 days | 0 |
+| `ar_boletin` | 13 | 756 |
+| `eu_official_journal` | 14 | 616 |
+| `es_boe` | 18 | 4,289 |
+| `fr_jorf` | 11 (the open data folder held no daily file for November 1 to 7) | 1,034 |
+| `ch_fedlex` | 15 | 230 |
+| `lu_legilux` | 15 | 438 |
+| `pl_journals` | 15 | 206 |
+| `uk_legislation` | 16 | 115 |
+| `uk_gazette` | 16 | 330 |
+| `au_legislation` | 16 | 130 |
+
+`data/summary.csv` always holds the current counts for every date.
 
 ## What it writes
 
