@@ -1,5 +1,24 @@
 {
  "days": {
+  "2026-12-01": {
+   "collected_at": "2026-12-05T00:12:09Z",
+   "collector_version": "0.3.0",
+   "content_sha256": "ccf93b26fd4acdacfed64a9c0336fe03d695fe3d33daeb0281f0ea00dd99f0e7",
+   "file": "2026-12-01.jsonl.gz",
+   "file_sha256": "c4f1b96e57373fcbb4b0a414c658243b7d3a8270b7119355e8ed59600f8a16b7",
+   "items": 54,
+   "marked": 0,
+   "requests": [
+    {
+     "bytes": 16555,
+     "fetched_at": "2026-12-05T00:12:09Z",
+     "sha256": "9486a6ce9ebfdfa837e661cc9798bb9352be1578f09aae202599d2cd9831675c",
+     "status": 200,
+     "url": "https://data.legilux.public.lu/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%222026-12-01%22%5E%5Exsd%3Adate+%3B+a+jolux%3AAct+.%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
+   "status": "collected"
+  },
   "2026-12-02": {
    "collected_at": "2026-12-05T00:11:49Z",
    "collector_version": "0.3.0",
