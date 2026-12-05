@@ -4,6 +4,7 @@ The reader follows three rules:
 1. It reads a site's robots.txt first and does not open an address that the file does not allow.
 2. It waits between requests to the same site and names itself in every request.
 3. It never tries another route when a site refuses it. The refusal is written down instead.
+4. Where a site's robots.txt asks for a longer wait between requests, it waits that long.
 """
 import codecs
 import gzip
@@ -16,7 +17,7 @@ import urllib.request
 import urllib.robotparser
 from datetime import datetime, timezone
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HOME = "https://github.com/darbybailey/selective-gov-official-records-explorer-sgore"
 USER_AGENT = "sgore/%s (+%s)" % (VERSION, HOME)
 
@@ -51,25 +52,34 @@ def record(**fields):
     return rec
 
 
-def _windows_1252(error):
-    """Read the bytes that are not valid UTF-8 as Windows-1252, and carry on after them."""
-    return error.object[error.start:error.end].decode("cp1252", "replace"), error.end
+def _read_invalid_bytes_as(encoding):
+    def handle(error):
+        """Read the bytes that are not valid UTF-8 in the other encoding, and carry on after them."""
+        return error.object[error.start:error.end].decode(encoding, "replace"), error.end
+    return handle
 
 
-codecs.register_error("sgore-windows-1252", _windows_1252)
+for _encoding in ("cp1252", "cp1254"):
+    codecs.register_error("sgore-" + _encoding, _read_invalid_bytes_as(_encoding))
 
 
-def decode(body):
+def decode(body, fallback="cp1252"):
     """Decode a page to text.
 
-    Most official pages are UTF-8. Some are Windows-1252, and some are UTF-8 with a few stray
-    Windows-1252 bytes. Reading only the invalid bytes as Windows-1252 handles all three.
+    Most official pages are UTF-8. Some are in an older Windows encoding, and some are UTF-8 with a
+    few stray bytes of one. Reading only the invalid bytes in the older encoding handles all three.
+    The fallback is Windows-1252 (Western European) unless a reader names another, such as
+    Windows-1254 for Turkish.
     """
-    return body.decode("utf-8", "sgore-windows-1252")
+    return body.decode("utf-8", "sgore-" + fallback)
 
 
 class Refused(Exception):
     """The site does not allow automated reading of this address, or its robots.txt could not be read."""
+
+
+class NotAvailable(Exception):
+    """The official service does not offer this date, for example because it is older than what the service keeps."""
 
 
 class Reader:
@@ -80,13 +90,14 @@ class Reader:
         self.timeout = timeout
         self.retries = retries
         self.last = {}    # site -> time of the last request
+        self.waits = {}   # site -> seconds between requests, where the site's robots.txt asks for more than the usual wait
         self.robots = {}  # site -> rules, or a sentence that says why the site is not read
         self.log = []     # one entry per request, kept for the manifest
         self.kept = {}    # address -> answer, for answers that one run may use again
 
     def _open(self, url, headers=None):
         site = urllib.parse.urlsplit(url).netloc
-        wait = self.delay - (time.time() - self.last.get(site, 0))
+        wait = self.waits.get(site, self.delay) - (time.time() - self.last.get(site, 0))
         if wait > 0:
             time.sleep(wait)
         sent = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
@@ -122,6 +133,9 @@ class Reader:
                     # A site with no robots.txt (status 404) sets no limits.
                     rules.parse(decode(body).splitlines() if status == 200 else [])
                     self.robots[site] = rules
+                    asked = rules.crawl_delay(USER_AGENT)
+                    if asked:  # the site asks robots to wait this many seconds between requests
+                        self.waits[parts.netloc] = min(max(self.delay, float(asked)), 30.0)
         rules = self.robots[site]
         if isinstance(rules, str):
             raise Refused(rules)
@@ -154,6 +168,8 @@ class Reader:
             self.log.append(entry)
             if reuse and status == 200:
                 self.kept[url] = (status, body, entry)
+                while len(self.kept) > 6:  # a long run keeps only the few answers it is still using
+                    del self.kept[next(iter(self.kept))]
             return status, body
         self.log.append({"url": url, "status": None, "error": problem, "fetched_at": now()})
         raise IOError("could not read %s (%s)" % (url, problem))

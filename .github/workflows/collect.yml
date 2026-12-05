@@ -1,47 +1,41 @@
 name: Collect official gazette indexes
 
-# Three ways a collection starts:
-# 1. Every day at 11:23 UTC, for the two days before. This works once this file is on the main branch.
-# 2. In the Actions tab: choose this workflow, press "Run workflow" and type the dates.
-# 3. On a branch whose name starts with claude/: change requests/dates.txt or the collector itself.
+# Each source gets its own job, and the jobs run at the same time. A job first collects the last
+# three days again, then walks back month by month, newest first, until its time is used up or
+# nothing is left. Every date that is finished is skipped, so each run carries on where the last
+# one stopped.
+#
+# A run starts in three ways:
+# 1. Four times a day by itself, once this file is on the main branch.
+# 2. In the Actions tab: choose this workflow and press "Run workflow".
+# 3. On a branch whose name starts with claude/: change requests/backfill.txt.
 
 on:
   schedule:
-    - cron: "23 11 * * *"
+    - cron: "23 5,11,17,23 * * *"
   workflow_dispatch:
     inputs:
-      dates:
-        description: "Dates to collect, as YYYY-MM-DD separated by commas (or use the two boxes below)"
-        required: false
-      first_date:
-        description: "First date of a range, YYYY-MM-DD"
-        required: false
-      last_date:
-        description: "Last date of a range, YYYY-MM-DD"
-        required: false
       sources:
         description: "Source names separated by commas (leave blank for all)"
+        required: false
+      minutes:
+        description: "Minutes each source may work (leave blank for 320)"
         required: false
   push:
     branches: ["claude/**"]
     paths:
-      - "requests/dates.txt"
-      - "sgore/**"
-      - ".github/workflows/collect.yml"
+      - "requests/backfill.txt"
 
 permissions:
   contents: write
 
-concurrency:
-  group: collect-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  collect:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 10
+    outputs:
+      sources: ${{ steps.list.outputs.sources }}
     steps:
-      # The newest commit of the branch is read, so that a run that waited behind another one starts from its results.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
@@ -50,33 +44,68 @@ jobs:
           python-version: "3.12"
       - name: Run the checks that need no internet
         run: python -m unittest discover -s tests
+      - name: List the sources
+        id: list
+        env:
+          WANTED: ${{ github.event.inputs.sources }}
+        run: python -m sgore.collect --sources "$WANTED" --list-sources >> "$GITHUB_OUTPUT"
+
+  collect:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ${{ fromJson(needs.plan.outputs.sources) }}
+    # One job at a time for each source. A newer run waits for the older one and then carries on.
+    concurrency:
+      group: gazettes-${{ github.ref }}-${{ matrix.source }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Collect
         env:
-          EVENT: ${{ github.event_name }}
-          DATES: ${{ github.event.inputs.dates }}
-          FIRST: ${{ github.event.inputs.first_date }}
-          LAST: ${{ github.event.inputs.last_date }}
-          SOURCES: ${{ github.event.inputs.sources }}
+          BRANCH: ${{ github.ref_name }}
+          MINUTES: ${{ github.event.inputs.minutes }}
         run: |
-          if [ "$EVENT" = "schedule" ]; then
-            DATES="$(date -u -d '2 days ago' +%F),$(date -u -d '1 day ago' +%F)"
-          elif [ -z "$DATES" ] && [ -z "$FIRST" ]; then
-            DATES="$(grep -v '^#' requests/dates.txt | tr '\n' ',')"
-          fi
-          if [ -n "$FIRST" ]; then
-            python -m sgore.collect --dates "$DATES" --from "$FIRST" --to "${LAST:-$FIRST}" --sources "$SOURCES" --out data
-          else
-            python -m sgore.collect --dates "$DATES" --sources "$SOURCES" --out data
-          fi
-      - name: Commit what was collected
+          python -m sgore.collect --sources "${{ matrix.source }}" --recent 3 --backfill \
+            --plan requests/backfill.txt --minutes "${MINUTES:-320}" --after-each-month "bash tools/save.sh"
+      - name: Save what was collected
         if: always()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then
-            echo "Nothing new to commit."
-          else
-            git commit -m "Collect official gazette indexes ($(date -u +%Y-%m-%dT%H:%MZ))"
-            git push || (git pull --rebase origin "$GITHUB_REF_NAME" && git push)
-          fi
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SGORE_SOURCE: ${{ matrix.source }}
+          SAVE_NOW: "1"
+        run: bash tools/save.sh
+
+  index:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: gazettes-${{ github.ref }}-index
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the coverage table and the hash list, and check every hash
+        run: python -m sgore.index --check
+      - name: Save them
+        if: always()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SAVE_NOW: "1"
+        run: bash tools/save.sh "Update the coverage table and the hash list"

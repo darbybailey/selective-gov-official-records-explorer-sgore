@@ -1,125 +1,71 @@
-"""A one-time look at how far back each official service goes, and at a few services that are not read yet."""
-import json
+"""Asks official gazette sites whether they let this collector in, and prints one line for each.
+
+This is a tool for whoever adds a source. It uses the same careful reader as the collector, so it
+reads each site's robots.txt first, and it writes nothing to the data folder.
+
+    python tools/probe.py
+
+"answered" means that the site allowed the address and sent a page. It does not mean that the page
+can be read as a list of items: several of these sites build their pages inside the browser.
+"""
 import os
-import re
 import sys
-import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sgore import sources  # noqa: E402
-from sgore.core import Reader, Refused, decode  # noqa: E402
+from sgore.core import Reader, Refused  # noqa: E402
 
-READER = Reader(delay=1.0, timeout=45, retries=0)
-
-
-def get(label, url, headers=None):
-    try:
-        status, body = READER.get(url, headers)
-    except Refused as refusal:
-        print("== %s | REFUSED %s" % (label, refusal))
-        return None
-    except Exception as error:
-        print("== %s | FAILED %s" % (label, str(error)[:160]))
-        return None
-    print("== %s | status %s, %d bytes" % (label, status, len(body)))
-    return body if status == 200 else None
-
-
-def count(name, day):
-    try:
-        found = sources.SOURCES[name][0](READER, day)
-        print("DEPTH | %s | %s | %d items | %s" % (name, day, len(found), (found[0]["title"][:70] if found else "")))
-    except Refused as refusal:
-        print("DEPTH | %s | %s | refused | %s" % (name, day, refusal))
-    except Exception as error:
-        print("DEPTH | %s | %s | failed | %s" % (name, day, str(error)[:200]))
-
-
-def links(body, pattern, limit):
-    found = [(h, t, s) for h, t, s in sources.anchors(decode(body)) if re.search(pattern, h) and t]
-    print("   %d links match %s" % (len(found), pattern))
-    for href, text, heading in found[:limit]:
-        print("   %s | %s | %s" % (href[:95], text[:90], heading[:50]))
+# Government, gazette, and one address on the gazette's own official site.
+SITES = (
+    ("Austria", "Bundesgesetzblatt", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth"),
+    ("Belgium", "Moniteur belge", "https://www.ejustice.just.fgov.be/cgi/summary.pl?language=fr"),
+    ("Brazil", "Diário Oficial da União", "https://www.in.gov.br/leiturajornal"),
+    ("Chile", "Diario Oficial", "https://www.diariooficial.interior.gob.cl/edicionelectronica/"),
+    ("China", "Ministry of Commerce policy releases", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html"),
+    ("China", "State Council policy releases", "https://www.gov.cn/zhengce/zuixin/"),
+    ("Colombia", "Diario Oficial", "https://svrpubindc.imprenta.gov.co/diario/"),
+    ("Croatia", "Narodne novine", "https://narodne-novine.nn.hr/"),
+    ("Czechia", "Sbírka zákonů", "https://www.e-sbirka.cz/"),
+    ("Denmark", "Lovtidende", "https://www.lovtidende.dk/"),
+    ("Estonia", "Riigi Teataja", "https://www.riigiteataja.ee/"),
+    ("Finland", "Suomen säädöskokoelma", "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=2"),
+    ("Germany", "Bundesgesetzblatt", "https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml"),
+    ("Hong Kong", "Government Gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php"),
+    ("India", "Gazette of India", "https://egazette.gov.in/"),
+    ("Ireland", "Iris Oifigiúil", "https://www.irisoifigiuil.ie/"),
+    ("Italy", "Gazzetta Ufficiale", "https://www.gazzettaufficiale.it/"),
+    ("Japan", "Kanpō", "https://www.kanpo.go.jp/"),
+    ("Kenya", "Kenya Gazette", "https://new.kenyalaw.org/gazettes/"),
+    ("Netherlands", "Staatsblad and Staatscourant", "https://repository.overheid.nl/sru?version=2.0&operation=searchRetrieve&maximumRecords=1&query=c.product-area%3D%3Dofficielepublicaties"),
+    ("New Zealand", "New Zealand Gazette", "https://gazette.govt.nz/"),
+    ("Norway", "Norsk Lovtidend", "https://lovdata.no/register/lovtidend"),
+    ("Peru", "El Peruano", "https://diariooficial.elperuano.pe/Normas"),
+    ("Philippines", "Official Gazette", "https://www.officialgazette.gov.ph/"),
+    ("Portugal", "Diário da República", "https://diariodarepublica.pt/dr/home"),
+    ("Russia", "Official publication of legal acts", "http://publication.pravo.gov.ru/"),
+    ("Saudi Arabia", "Umm Al-Qura", "https://uqn.gov.sa/"),
+    ("Singapore", "Government Gazette", "https://www.egazette.gov.sg/"),
+    ("South Africa", "Government Gazette", "https://www.gpwonline.co.za/"),
+    ("South Korea", "Gwanbo", "https://gwanbo.go.kr/"),
+    ("Sweden", "Svensk författningssamling", "https://svenskforfattningssamling.se/"),
+    ("Taiwan", "Executive Yuan Gazette", "https://gazette.nat.gov.tw/egFront/index.do"),
+    ("Turkey", "Resmî Gazete", "https://www.resmigazete.gov.tr/"),
+    ("Uruguay", "Diario Oficial", "https://www.impo.com.uy/diariooficial/"),
+)
 
 
 def main():
-    depth = {
-        "us_federal_register": ("2021-01-04", "2005-01-03", "1994-01-03"),
-        "ca_gazette": ("2021-01-02", "2012-01-07", "2005-01-01", "1998-01-03"),
-        "mx_dof": ("2021-01-04", "2005-01-03", "1990-01-02", "1950-01-02"),
-        "ar_boletin": ("2021-01-04", "2012-01-03", "2000-01-03", "1990-01-02"),
-        "eu_official_journal": ("2024-01-10", "2023-10-02", "2023-09-25", "2021-01-04"),
-        "es_boe": ("2021-01-04", "2000-01-04", "1975-01-03", "1961-01-03"),
-        "ch_fedlex": ("2021-01-05", "2000-01-11", "1970-01-06"),
-        "lu_legilux": ("2021-01-05", "2000-01-11", "1970-01-06"),
-        "pl_journals": ("2021-01-04", "1990-01-08", "1950-01-10"),
-        "uk_legislation": ("2021-01-04", "2010-01-04", "2000-01-04"),
-        "au_legislation": ("2021-01-04", "2006-01-03", "1995-01-03"),
-    }
-    for name, days in depth.items():
-        for day in days:
-            count(name, day)
-
-    cdm = "PREFIX cdm: <http://publications.europa.eu/ontology/cdm#> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> "
-    for day in ("2022-11-21", "2023-09-25", "2010-03-10"):
-        query = cdm + """SELECT DISTINCT ?celex ?journal ?title WHERE {
-          ?work cdm:resource_legal_published_in_official-journal ?journal .
-          ?journal cdm:publication_general_date_publication "%s"^^xsd:date .
-          OPTIONAL { ?work cdm:resource_legal_id_celex ?celex }
-          OPTIONAL { ?expression cdm:expression_belongs_to_work ?work ;
-                     cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
-                     cdm:expression_title ?title }
-        } LIMIT 10000""" % day
+    reader = Reader(delay=1.0, timeout=40, retries=0)
+    for government, gazette, url in SITES:
         try:
-            rows = sources.sparql(READER, "https://publications.europa.eu/webapi/rdf/sparql", query, ("celex", "journal", "title"))
-            print("EU-OLD | %s | %d rows, %d acts, journals %s | %s" % (day, len(rows), len({r["celex"] for r in rows}),
-                  sorted({r["journal"].rsplit("/", 1)[-1][:28] for r in rows})[:4], rows[0]["title"][:80] if rows else ""))
+            status, body = reader.get(url)
+            outcome = "answered" if status == 200 and b"Request Rejected" not in body[:400] else "did not answer"
+            detail = "status %s, %d bytes" % (status, len(body))
+        except Refused as refusal:
+            outcome, detail = "refused", str(refusal)
         except Exception as error:
-            print("EU-OLD | %s | failed | %s" % (day, str(error)[:200]))
-
-    base = "https://www.thegazette.co.uk/all-notices/notice/data.json?results-page-size=100&start-publish-date=%s&end-publish-date=%s"
-    tries = {"no filter, one day": base % ("2026-11-20", "2026-11-20"),
-             "categorycode G105000000, one month": base % ("2026-11-01", "2026-11-21") + "&categorycode=G105000000",
-             "categorycode-all, state group": base % ("2026-11-20", "2026-11-20") + "&categorycode=G105000000&categorycode=G106000000&categorycode=G107000000&categorycode=G108000000&categorycode=G109000000&categorycode=G110000000&categorycode=G111000000&categorycode=G112000000&categorycode=G113000000&categorycode=G114000000&categorycode=G115000000&categorycode=G116000000",
-             "noticetypes 1501": base % ("2026-11-20", "2026-11-20") + "&noticetypes=1501",
-             "one day in 2021": base % ("2021-01-05", "2021-01-05"),
-             "one day in 1995": base % ("1995-01-10", "1995-01-10")}
-    for label, url in tries.items():
-        body = get("gazette " + label, url)
-        if body:
-            data = json.loads(body)
-            codes = {}
-            for entry in sources._list(data.get("entry")):
-                codes[str(entry.get("f:notice-code"))[:2]] = codes.get(str(entry.get("f:notice-code"))[:2], 0) + 1
-            print("   total %s, first two digits of the codes on this page: %s" % (data.get("f:total"), sorted(codes.items())))
-
-    body = get("dk retsinformation", "https://api.retsinformation.dk/v1/Documents?date=2026-11-20")
-    if body:
-        print("   " + " ".join(decode(body).split())[:700])
-    body = get("ru publication", "http://publication.pravo.gov.ru/api/Documents?PeriodType=daily&Date=20.11.2026&PageSize=3&Index=1")
-    if body:
-        print("   " + " ".join(decode(body).split())[:500])
-    body = get("fi finlex", "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=3&startYear=2026&endYear=2026")
-    if body:
-        print("   " + " ".join(decode(body).split())[:500])
-    body = get("ee riigi teataja search", "https://www.riigiteataja.ee/api/oigusakt_otsing/1/otsi?leht=1&limiit=3&avaldamineAlgus=2026-11-20&avaldamineLopp=2026-11-20")
-    if body:
-        print("   " + " ".join(decode(body).split())[:500])
-    for label, url, pattern, limit in (
-            ("jp kanpo", "https://www.kanpo.go.jp/", r"\d{8}", 14),
-            ("tr resmi gazete day", "https://www.resmigazete.gov.tr/eskiler/2026/11/20261120.htm", r".", 12),
-            ("hk gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php", r".", 14),
-            ("sg egazette", "https://www.egazette.gov.sg/", r"gazette|egazette|\.pdf", 12),
-            ("tw gazette", "https://gazette.nat.gov.tw/egFront/index.do", r".", 14),
-            ("hr narodne novine", "https://narodne-novine.nn.hr/", r"clanci|search|sluzbeni", 10),
-            ("cn state council", "https://www.gov.cn/zhengce/zuixin/", r".", 14),
-            ("nz gazette", "https://gazette.govt.nz/", r"notice", 10),
-            ("ie statutory instruments", "https://www.irishstatutebook.ie/eli/2026/si/", r"/si/\d+", 6),
-            ("za gazettes", "https://www.gov.za/documents/government-gazettes", r".", 10)):
-        body = get(label, url)
-        if body:
-            links(body, pattern, limit)
+            outcome, detail = "not reached", str(error)[:140]
+        print("PROBE | %s | %s | %s | %s" % (government, gazette, outcome, detail))
 
 
 if __name__ == "__main__":

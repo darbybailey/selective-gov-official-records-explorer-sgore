@@ -1,27 +1,34 @@
-"""Collect the index of each official gazette for the dates given.
+"""Collect the index of each official gazette.
 
-    python -m sgore.collect --dates 2026-11-20,2026-11-21
-    python -m sgore.collect --from 2026-11-16 --to 2026-11-21 --sources es_boe,pl_journals
+Collect given dates again:
+    python -m sgore.collect --sources es_boe,pl_journals --dates 2026-11-20,2026-11-21
+    python -m sgore.collect --from 2026-11-16 --to 2026-11-21
 
-For each date this writes, under the output folder:
-    <date>/<source>.jsonl   one record per line, each with the SHA-256 hash of its content
-    <date>/selected.jsonl   the records that carry at least one mark
-    <date>/manifest.json    what was asked of each source, what came back, and the hash of every answer
-    summary.csv             one line per date and source, rebuilt from all manifests
+Collect the last days, then walk back month by month, newest first, until the time is used up:
+    python -m sgore.collect --sources es_boe --recent 3 --backfill --plan requests/backfill.txt --minutes 300
+
+The walk back skips every date that is already finished, so it can be stopped and started again at
+any time. Where the files go is described in sgore/store.py.
 """
 import argparse
-import csv
 import json
 import os
 import re
+import subprocess
 import sys
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta, timezone
 
-from .core import VERSION, Reader, Refused, now, sha256
+from .core import NotAvailable, Reader, Refused
 from .select import marks
 from .sources import SOURCES
+from .store import Month
 
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MONTH = re.compile(r"^\d{4}-\d{2}$")
+DEFAULT_OLDEST = "2021-01"
+EMPTY_MONTHS_THAT_END_THE_WALK = 6
+FAILURES_IN_A_ROW_THAT_END_A_RUN = 15
 
 
 def parse_days(text):
@@ -43,122 +50,158 @@ def days_between(first, last):
     return [(start + timedelta(days=n)).isoformat() for n in range((end - start).days + 1)]
 
 
-def as_lines(records):
-    return "".join(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n" for rec in records).encode("utf-8")
+def days_of(month, last_day):
+    """The dates of a month (YYYY-MM), up to and including last_day."""
+    day = date(int(month[:4]), int(month[5:7]), 1)
+    days = []
+    while day.strftime("%Y-%m") == month and day.isoformat() <= last_day:
+        days.append(day.isoformat())
+        day += timedelta(days=1)
+    return days
 
 
-def read_lines(path):
-    with open(path, encoding="utf-8") as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+def month_before(month):
+    year, number = int(month[:4]), int(month[5:7])
+    return "%04d-%02d" % ((year, number - 1) if number > 1 else (year - 1, 12))
 
 
-def collect_source(name, day, folder, earlier, reader):
-    """Collect one source for one date and return its entry for the manifest."""
-    reader_for_source, government, gazette = SOURCES[name]
-    first_request = len(reader.log)
-    entry = {"government": government, "gazette": gazette, "collected_at": now(), "collector_version": VERSION}
-    records = None
+def read_plan(path):
+    """The plan file holds lines such as oldest=2021-01. Lines that start with # are notes."""
+    plan = {}
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                line = line.split("#")[0].strip()
+                if "=" in line:
+                    key, value = line.split("=", 1)
+                    plan[key.strip()] = value.strip()
+    return plan
+
+
+def attempt(name, day, reader):
+    """Ask one source for one date. Returns the outcome that the store keeps."""
+    outcome = {"status": "failed", "note": "", "records": None}
     try:
-        records = reader_for_source(reader, day)
-    except Refused as refusal:
-        entry.update(status="refused", note=str(refusal))
-    except Exception as error:  # one source that fails must not stop the others
-        entry.update(status="failed", note="%s: %s" % (type(error).__name__, error))
-    entry["requests"] = reader.log[first_request:]
-    path = os.path.join(folder, name + ".jsonl")
-    if records:
+        records = SOURCES[name][0](reader, day)
         for rec in records:
             rec["marks"] = marks(rec)
-        content = as_lines(records)
-        if earlier and earlier.get("status") == "collected" and earlier.get("file_sha256") == sha256(content) and os.path.exists(path):
-            return earlier  # the issue reads the same as in the earlier collection, so nothing is rewritten
-        with open(path, "wb") as handle:
-            handle.write(content)
-        entry.update(status="collected", items=len(records), marked=sum(1 for rec in records if rec["marks"]),
-                     file=name + ".jsonl", file_sha256=sha256(content))
-        return entry
-    if records is not None:
-        entry.update(status="no items found", items=0, marked=0)
-    if earlier and earlier.get("status") == "collected":
-        # Keep what an earlier collection found, and write down that this attempt did not find it again.
-        earlier["last_attempt"] = {key: entry[key] for key in ("status", "note", "collected_at", "requests") if key in entry}
-        return earlier
-    if earlier and (earlier.get("status"), earlier.get("note")) == (entry["status"], entry.get("note")):
-        return earlier  # the same outcome as before, so the earlier entry stands
-    return entry
+        outcome.update(status="collected" if records else "no items found", records=records)
+    except Refused as refusal:
+        outcome.update(status="refused", note=str(refusal))
+    except NotAvailable as missing:
+        outcome.update(status="not available", note=str(missing))
+    except Exception as error:  # one date that fails must not stop the others
+        outcome.update(status="failed", note="%s: %s" % (type(error).__name__, error))
+    outcome["requests"], reader.log = list(reader.log), []
+    return outcome
 
 
-def collect_day(day, names, out, reader):
-    folder = os.path.join(out, day)
-    os.makedirs(folder, exist_ok=True)
-    manifest_path = os.path.join(folder, "manifest.json")
-    manifest = {"date": day, "sources": {}}
-    if os.path.exists(manifest_path):
-        with open(manifest_path, encoding="utf-8") as handle:
-            manifest = json.load(handle)
-    for name in names:
-        shown = manifest["sources"][name] = collect_source(name, day, folder, manifest["sources"].get(name), reader)
-        print("%s  %-22s %-16s %5s items  %s" % (day, name, shown["status"], shown.get("items", "-"), shown.get("note", "")))
-    selected = []
-    for name in SOURCES:
-        path = os.path.join(folder, name + ".jsonl")
-        if os.path.exists(path):
-            selected += [rec for rec in read_lines(path) if rec.get("marks")]
-    with open(os.path.join(folder, "selected.jsonl"), "wb") as handle:
-        handle.write(as_lines(selected))
-    manifest["selected"] = len(selected)
-    with open(manifest_path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(manifest, handle, ensure_ascii=False, indent=1, sort_keys=True)
-        handle.write("\n")
+def run_hook(hook, name):
+    if hook:
+        subprocess.run(hook, shell=True, check=False, env=dict(os.environ, SGORE_SOURCE=name))
 
 
-def write_summary(out):
-    rows = []
-    for day in sorted(os.listdir(out)):
-        path = os.path.join(out, day, "manifest.json")
-        if not DAY.match(day) or not os.path.exists(path):
-            continue
-        with open(path, encoding="utf-8") as handle:
-            manifest = json.load(handle)
-        for name in SOURCES:
-            entry = manifest["sources"].get(name)
-            if entry:
-                rows.append([day, name, entry["government"], entry["gazette"], entry["status"], entry.get("items", ""),
-                             entry.get("marked", ""), entry.get("note", "")])
-    with open(os.path.join(out, "summary.csv"), "w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(["date", "source", "government", "gazette", "status", "items", "marked", "note"])
-        writer.writerows(rows)
+def open_month(out, name, month):
+    return Month(out, name, month, government=SOURCES[name][1], gazette=SOURCES[name][2])
+
+
+def collect_days(name, days, out, reader, hook=""):
+    """Collect the given dates for one source, whether or not they were collected before."""
+    for month in sorted({day[:7] for day in days}):
+        box = open_month(out, name, month)
+        for day in sorted(day for day in days if day[:7] == month):
+            outcome = attempt(name, day, reader)
+            box.record(day, outcome)
+            print("%s  %-22s %-16s %5s items  %s" % (day, name, box.status(day), box.days[day].get("items", "-"), outcome["note"]), flush=True)
+        if box.save():
+            run_hook(hook, name)
+
+
+def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
+    """Walk back month by month from last_day to the month named oldest. Returns the reason the walk ended."""
+    month, empty_months, failures = last_day[:7], 0, 0
+    while month >= oldest:
+        box = open_month(out, name, month)
+        days = days_of(month, last_day)
+        todo = [day for day in days if not box.is_finished(day)]
+        for day in todo:
+            if deadline and time.time() > deadline:
+                if box.save():
+                    run_hook(hook, name)
+                return "the time for this run was used up in %s" % month
+            box.record(day, attempt(name, day, reader))
+            failures = failures + 1 if box.status(day) == "failed" else 0
+            if failures >= FAILURES_IN_A_ROW_THAT_END_A_RUN:
+                break
+        if box.save():
+            run_hook(hook, name)
+        statuses = [box.status(day) for day in days]
+        if todo:
+            print("%s  %-22s %s" % (month, name, ", ".join("%d %s" % (statuses.count(s), s) for s in sorted(set(statuses)) if s)), flush=True)
+        if failures >= FAILURES_IN_A_ROW_THAT_END_A_RUN:
+            return "the service failed %d times in a row in %s, so this run stopped" % (failures, month)
+        if todo and all(box.status(day) == "refused" for day in todo):
+            return "the site refuses automated readers, so nothing older was tried in this run"
+        if days and all(status == "not available" for status in statuses):
+            return "the service does not offer %s or anything older" % month
+        if all(box.is_finished(day) for day in days):
+            empty_months = 0 if "collected" in statuses else empty_months + 1
+            if empty_months >= EMPTY_MONTHS_THAT_END_THE_WALK:
+                return "%d months in a row had no issue, ending with %s, so the walk back stops there" % (empty_months, month)
+        month = month_before(month)
+    return "every month back to %s is finished" % oldest
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Collect the index of each official gazette for the dates given.")
-    parser.add_argument("--dates", default="", help="dates as YYYY-MM-DD, separated by commas")
-    parser.add_argument("--from", dest="first", help="first date of a range, YYYY-MM-DD")
-    parser.add_argument("--to", dest="last", help="last date of a range, YYYY-MM-DD")
+    parser = argparse.ArgumentParser(description="Collect the index of each official gazette.")
     parser.add_argument("--sources", default="", help="source names separated by commas; blank means all")
+    parser.add_argument("--dates", default="", help="dates to collect again, as YYYY-MM-DD separated by commas")
+    parser.add_argument("--from", dest="first", help="first date of a range to collect again, YYYY-MM-DD")
+    parser.add_argument("--to", dest="last", help="last date of that range, YYYY-MM-DD")
+    parser.add_argument("--recent", type=int, default=0, help="collect again this many days before today")
+    parser.add_argument("--backfill", action="store_true", help="walk back month by month, newest first, skipping finished dates")
+    parser.add_argument("--oldest", default="", help="the oldest month of the walk back, YYYY-MM (default: from the plan, or %s)" % DEFAULT_OLDEST)
+    parser.add_argument("--plan", default="", help="a file with a line such as oldest=2021-01")
+    parser.add_argument("--minutes", type=float, default=0, help="stop starting new dates after this many minutes")
+    parser.add_argument("--after-each-month", default="", help="a command to run each time a month was written")
     parser.add_argument("--out", default="data", help="output folder (default: data)")
     parser.add_argument("--delay", type=float, default=1.5, help="seconds to wait between requests to one site")
+    parser.add_argument("--list-sources", action="store_true", help="print the chosen source names as a JSON list and stop")
     args = parser.parse_args(argv)
+
+    names = [name for name in re.split(r"[,\s]+", args.sources) if name] or list(SOURCES)
+    unknown = [name for name in names if name not in SOURCES]
+    if unknown:
+        raise SystemExit("unknown sources: %s. Known sources: %s" % (", ".join(unknown), ", ".join(SOURCES)))
+    if args.list_sources:
+        print("sources=" + json.dumps(names))
+        return 0
 
     days = parse_days(args.dates)
     if args.first or args.last:
         if not (args.first and args.last):
             raise SystemExit("give both --from and --to")
         days += days_between(parse_days(args.first)[0], parse_days(args.last)[0])
+    today = datetime.now(timezone.utc).date()
+    last_day = (today - timedelta(days=1)).isoformat()
+    days += [(today - timedelta(days=n)).isoformat() for n in range(args.recent, 0, -1)]
     days = sorted(set(days))
-    if not days:
-        raise SystemExit("no dates given; use --dates or --from and --to")
-    names = [name for name in re.split(r"[,\s]+", args.sources) if name] or list(SOURCES)
-    unknown = [name for name in names if name not in SOURCES]
-    if unknown:
-        raise SystemExit("unknown sources: %s. Known sources: %s" % (", ".join(unknown), ", ".join(SOURCES)))
+    if not days and not args.backfill:
+        print("Nothing was asked for. Use --dates, --from and --to, --recent or --backfill.")
+        return 0
 
+    oldest = args.oldest or read_plan(args.plan).get("oldest") or DEFAULT_OLDEST
+    if not MONTH.match(oldest):
+        raise SystemExit("not a month in the form YYYY-MM: %r" % oldest)
+    deadline = time.time() + args.minutes * 60 if args.minutes else None
     os.makedirs(args.out, exist_ok=True)
     reader = Reader(delay=args.delay)
-    for day in days:
-        collect_day(day, names, args.out, reader)
-    write_summary(args.out)
+    for name in names:
+        if days:
+            collect_days(name, days, args.out, reader, args.after_each_month)
+        if args.backfill:
+            reason = backfill(name, args.out, reader, oldest, last_day, deadline, args.after_each_month)
+            print("%s: %s." % (name, reason), flush=True)
     return 0
 
 

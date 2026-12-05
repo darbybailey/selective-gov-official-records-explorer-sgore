@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sgore import collect, core, sources  # noqa: E402
+from sgore import collect, core, index, sources, store  # noqa: E402
 from sgore.select import marks  # noqa: E402
 
 
@@ -69,6 +69,11 @@ class Robots(unittest.TestCase):
         with self.assertRaises(core.Refused):
             reader.get("https://example.gov/private/1")
 
+    def test_a_wait_that_the_site_asks_for_is_kept(self):
+        reader = self.reader(200, "User-agent: *\nCrawl-delay: 7\n")
+        reader.check("https://example.gov/open/1")
+        self.assertEqual(reader.waits, {"example.gov": 7.0})
+
     def test_missing_robots_file_sets_no_limit(self):
         self.assertEqual(self.reader(404, "").get("https://example.gov/x")[0], 200)
 
@@ -118,7 +123,8 @@ class Sources(unittest.TestCase):
 
     def test_poland_keeps_only_the_day_asked_for(self):
         items = {"items": [{"ELI": "DU/2026/10", "promulgation": "2026-11-20", "title": "Ustawa", "type": "Ustawa", "displayAddress": "Dz.U. 2026 poz. 10"},
-                           {"ELI": "DU/2026/11", "promulgation": "2026-11-23", "title": "Inna"}]}
+                           {"ELI": "DU/2026/11", "promulgation": "2026-11-23", "title": "Inna"},
+                           {"ELI": "DU/2026/12", "announcementDate": "2026-11-24", "title": "An act with a date of announcement only"}]}
         found = sources.pl_journals(FakeReader({"https://api.sejm.gov.pl/eli/acts/": (200, json.dumps(items))}), "2026-11-20")
         self.assertEqual([r["native_id"] for r in found], ["DU/2026/10", "DU/2026/10"])  # once for each journal in this made-up answer
         self.assertEqual(found[0]["official_link"], "https://dziennikustaw.gov.pl/DU/2026/10")
@@ -262,7 +268,7 @@ class Sources(unittest.TestCase):
         self.assertEqual((found[1]["section"], found[1]["issuing_body"]), ("LOIS", ""))
         self.assertEqual(len(reader.log), 2)  # the second file of the day is not opened
         self.assertEqual(sources.fr_jorf(FakeReader({folder: (200, listing)}), "2026-11-23"), [])
-        with self.assertRaises(IOError):  # the folder no longer holds a daily file for a date this old
+        with self.assertRaises(core.NotAvailable):  # the folder no longer holds a daily file for a date this old
             sources.fr_jorf(FakeReader({folder: (200, listing)}), "2026-06-01")
 
     def test_switzerland_and_luxembourg_acts(self):
@@ -281,6 +287,25 @@ class Sources(unittest.TestCase):
         found = sources.lu_legilux(FakeReader({"https://data.legilux.public.lu/sparqlendpoint": (200, luxembourg)}), "2026-11-20")
         self.assertEqual([(r["gazette"][-10:], r["title"]) for r in found], [("Mémorial B", ""), ("Mémorial A", "Loi du 12 novembre 2026.")])
         self.assertEqual(found[1]["official_link"], "https://legilux.public.lu/eli/etat/leg/loi/2026/11/12/a559/jo")
+
+    def test_european_union_before_october_2023_asks_by_issue(self):
+        table = '"celex","eli","collection","title","worktitle"\n"32022R2260",,,"Commission Regulation (EU) 2022/2260",\n'
+        reader = FakeReader({"https://publications.europa.eu/": (200, table)})
+        found = sources.eu_official_journal(reader, "2022-11-21")
+        self.assertEqual([r["native_id"] for r in found], ["32022R2260"])
+        self.assertIn("published_in_official-journal", reader.log[0]["url"])
+        sources.eu_official_journal(reader, "2023-10-02")
+        self.assertIn("official-journal-act_date_publication", reader.log[1]["url"])
+
+    def test_turkiye_reads_the_items_of_the_day(self):
+        page = ('<html><body><a href="20261120-1.htm">\u2013\u2013 Belediye Meclisi \u00c7al\u0131\u015fma Y\u00f6netmeli\u011finde De\u011fi\u015fiklik</a>'
+                '<a href="20261120-2.pdf">\u2013\u2013 Enerji Piyasas\u0131 D\u00fczenleme Kurulunun Karar\u0131</a>'
+                '<a href="20261120-2.pdf">again</a><a href="http://www.resmigazete.gov.tr/main.aspx?home=x">a</a></body></html>').encode("cp1254")
+        found = sources.tr_resmi_gazete(FakeReader({"https://www.resmigazete.gov.tr/eskiler/2026/11/20261120.htm": (200, page)}), "2026-11-20")
+        self.assertEqual([r["native_id"] for r in found], ["20261120-1.htm", "20261120-2.pdf"])
+        self.assertEqual(found[0]["title"], "Belediye Meclisi \u00c7al\u0131\u015fma Y\u00f6netmeli\u011finde De\u011fi\u015fiklik")
+        self.assertEqual(found[1]["official_link"], "https://www.resmigazete.gov.tr/eskiler/2026/11/20261120-2.pdf")
+        self.assertEqual(sources.tr_resmi_gazete(FakeReader({}), "2026-11-22"), [])
 
     def test_australia_reads_titles_registered_on_the_day(self):
         first = {"@odata.count": 3, "value": [
@@ -326,21 +351,30 @@ class Marks(unittest.TestCase):
 
 
 class Collecting(unittest.TestCase):
-    def run_with(self, readers, out):
-        saved = dict(collect.SOURCES)
+    """The collector is given made-up sources and writes into a folder that is thrown away."""
+
+    def setUp(self):
+        self.saved = dict(collect.SOURCES)
+        self.folder = tempfile.TemporaryDirectory()
+        self.out = self.folder.name
+
+    def tearDown(self):
         collect.SOURCES.clear()
-        collect.SOURCES.update(readers)
-        try:
-            collect.main(["--dates", "2026-11-20", "--out", out, "--delay", "0"])
-        finally:
-            collect.SOURCES.clear()
-            collect.SOURCES.update(saved)
-        with open(os.path.join(out, "2026-11-20", "manifest.json"), encoding="utf-8") as handle:
+        collect.SOURCES.update(self.saved)
+        self.folder.cleanup()
+
+    def use(self, **readers):
+        collect.SOURCES.clear()
+        collect.SOURCES.update({name: (function, name.upper(), "Gazette of " + name) for name, function in readers.items()})
+
+    def manifest(self, source, month):
+        with open(os.path.join(self.out, source, month[:4], month[5:7], "manifest.json"), encoding="utf-8") as handle:
             return json.load(handle)
 
-    def test_a_day_is_written_with_hashes_and_a_failed_source_does_not_stop_the_rest(self):
+    def test_dates_are_written_by_source_year_and_month_with_hashes(self):
         def works(reader, day):
-            return [core.record(source="works", title="Steel tariff", region="Europe", issue_date=day)]
+            return [core.record(source="works", title="Steel tariff", region="Europe", issue_date=day),
+                    core.record(source="works", title="A notary is named", region="Europe", issue_date=day)]
 
         def breaks(reader, day):
             raise IOError("no answer")
@@ -348,43 +382,145 @@ class Collecting(unittest.TestCase):
         def refuses(reader, day):
             raise core.Refused("robots.txt does not allow /x")
 
-        readers = {"works": (works, "A", "Gazette A"), "breaks": (breaks, "B", "Gazette B"), "refuses": (refuses, "C", "Gazette C")}
-        with tempfile.TemporaryDirectory() as out:
-            manifest = self.run_with(readers, out)
-            statuses = {name: entry["status"] for name, entry in manifest["sources"].items()}
-            self.assertEqual(statuses, {"works": "collected", "breaks": "failed", "refuses": "refused"})
-            with open(os.path.join(out, "2026-11-20", "works.jsonl"), "rb") as handle:
-                self.assertEqual(manifest["sources"]["works"]["file_sha256"], core.sha256(handle.read()))
-            self.assertEqual(manifest["selected"], 1)
-            with open(os.path.join(out, "summary.csv"), encoding="utf-8") as handle:
-                self.assertEqual(len(handle.read().strip().splitlines()), 4)
+        def is_too_old(reader, day):
+            raise core.NotAvailable("the service starts later")
+
+        self.use(works=works, breaks=breaks, refuses=refuses, is_too_old=is_too_old)
+        collect.main(["--dates", "2026-11-20,2026-12-01", "--out", self.out, "--delay", "0"])
+        day = self.manifest("works", "2026-11")["days"]["2026-11-20"]
+        path = os.path.join(self.out, "works", "2026", "11", "2026-11-20.jsonl.gz")
+        with open(path, "rb") as handle:
+            self.assertEqual(day["file_sha256"], core.sha256(handle.read()))
+        records = store.read_records(path)
+        self.assertEqual(day["content_sha256"], core.sha256(store.as_lines(records)))
+        self.assertEqual((day["status"], day["items"], day["marked"]), ("collected", 2, 1))
+        self.assertEqual(records[0]["marks"], ["trade_measure", "materials_or_structures"])
+        self.assertTrue(os.path.exists(os.path.join(self.out, "works", "2026", "12", "2026-12-01.jsonl.gz")))
+        with open(os.path.join(self.out, "works", "2026", "11", "selected.jsonl"), encoding="utf-8") as handle:
+            self.assertEqual([json.loads(line)["title"] for line in handle], ["Steel tariff"])
+        self.assertEqual(self.manifest("breaks", "2026-11")["days"]["2026-11-20"]["status"], "failed")
+        self.assertEqual(self.manifest("refuses", "2026-11")["days"]["2026-11-20"]["status"], "refused")
+        self.assertEqual(self.manifest("is_too_old", "2026-11")["days"]["2026-11-20"]["status"], "not available")
+
+    def test_the_same_content_always_packs_to_the_same_bytes(self):
+        content = store.as_lines([core.record(source="x", title="A title")])
+        self.assertEqual(store.pack(content), store.pack(content))
 
     def test_a_repeated_collection_rewrites_nothing_and_never_loses_an_earlier_one(self):
         answers = {"titles": ["Steel tariff"]}
 
-        def source(reader, day):
+        def one(reader, day):
             if answers["titles"] is None:
                 raise IOError("no answer")
             return [core.record(source="one", title=title, region="Europe", issue_date=day) for title in answers["titles"]]
 
-        readers = {"one": (source, "A", "Gazette A")}
-        with tempfile.TemporaryDirectory() as out:
-            first = self.run_with(readers, out)
-            path = os.path.join(out, "2026-11-20", "manifest.json")
-            with open(path, "rb") as handle:
-                first_bytes = handle.read()
-            self.run_with(readers, out)
-            with open(path, "rb") as handle:
-                self.assertEqual(handle.read(), first_bytes)  # the same issue again changes no file
-            for missing in ([], None):  # no items found, then a failure
-                answers["titles"] = missing
-                kept = self.run_with(readers, out)["sources"]["one"]
-                self.assertEqual((kept["status"], kept["items"], kept["file_sha256"]), ("collected", 1, first["sources"]["one"]["file_sha256"]))
-                self.assertEqual(kept["last_attempt"]["status"], "no items found" if missing == [] else "failed")
-            answers["titles"] = ["Steel tariff", "A second notice"]
-            self.assertEqual(self.run_with(readers, out)["sources"]["one"]["items"], 2)
+        self.use(one=one)
+        arguments = ["--dates", "2026-11-20", "--out", self.out, "--delay", "0"]
+        collect.main(arguments)
+        path = os.path.join(self.out, "one", "2026", "11", "manifest.json")
+        with open(path, "rb") as handle:
+            first_bytes = handle.read()
+        first = self.manifest("one", "2026-11")["days"]["2026-11-20"]
+        collect.main(arguments)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), first_bytes)  # the same issue again changes no file
+        for missing in ([], None):  # no items found, then a failure
+            answers["titles"] = missing
+            collect.main(arguments)
+            kept = self.manifest("one", "2026-11")["days"]["2026-11-20"]
+            self.assertEqual((kept["status"], kept["items"], kept["file_sha256"]), ("collected", 1, first["file_sha256"]))
+            self.assertEqual(kept["last_attempt"]["status"], "no items found" if missing == [] else "failed")
+        answers["titles"] = ["Steel tariff", "A second notice"]
+        collect.main(arguments)
+        self.assertEqual(self.manifest("one", "2026-11")["days"]["2026-11-20"]["items"], 2)
 
-    def test_bad_dates_are_rejected(self):
+    def test_the_walk_back_goes_newest_first_skips_finished_dates_and_stops_at_the_plan(self):
+        asked = []
+
+        def daily(reader, day):
+            asked.append(day)
+            return [core.record(source="daily", title="Notice of " + day, issue_date=day)] if day[8:] in ("01", "15") else []
+
+        self.use(daily=daily)
+        reader = FakeReader({})
+        reason = collect.backfill("daily", self.out, reader, "2026-09", "2026-11-03")
+        self.assertEqual(reason, "every month back to 2026-09 is finished")
+        self.assertEqual(asked[:4], ["2026-11-01", "2026-11-02", "2026-11-03", "2026-10-01"])
+        self.assertEqual(len(asked), 3 + 31 + 30)
+        self.assertEqual(self.manifest("daily", "2026-10")["days"]["2026-10-15"]["items"], 1)
+        self.assertEqual(self.manifest("daily", "2026-10")["days"]["2026-10-16"]["status"], "no items found")
+        del asked[:]
+        collect.backfill("daily", self.out, reader, "2026-09", "2026-11-04")  # one day later, only the new date is asked for
+        self.assertEqual(asked, ["2026-11-04"])
+
+    def test_the_walk_back_stops_when_time_is_used_up_and_carries_on_later(self):
+        def daily(reader, day):
+            return [core.record(source="daily", title="Notice", issue_date=day)]
+
+        self.use(daily=daily)
+        reason = collect.backfill("daily", self.out, FakeReader({}), "2026-01", "2026-11-03", deadline=1)
+        self.assertEqual(reason, "the time for this run was used up in 2026-11")
+        self.assertFalse(os.path.exists(os.path.join(self.out, "daily")))
+        collect.backfill("daily", self.out, FakeReader({}), "2026-10", "2026-11-03")
+        self.assertEqual(len(self.manifest("daily", "2026-10")["days"]), 31)
+
+    def test_the_walk_back_stops_by_itself_where_the_service_has_nothing_older(self):
+        def began_in_june(reader, day):
+            return [core.record(source="began_in_june", title="Notice", issue_date=day)] if day >= "2026-06-01" else []
+
+        def keeps_three_weeks(reader, day):
+            if day < "2026-11-08":
+                raise core.NotAvailable("the folder holds daily files from 2026-11-08 onwards")
+            return [core.record(source="keeps_three_weeks", title="Notice", issue_date=day)]
+
+        def refuses(reader, day):
+            raise core.Refused("robots.txt answered with status 403")
+
+        def is_down(reader, day):
+            raise IOError("no answer")
+
+        self.use(began_in_june=began_in_june, keeps_three_weeks=keeps_three_weeks, refuses=refuses, is_down=is_down)
+        reader = FakeReader({})
+        self.assertIn("6 months in a row had no issue, ending with 2025-12", collect.backfill("began_in_june", self.out, reader, "2000-01", "2026-11-20"))
+        self.assertEqual(collect.backfill("keeps_three_weeks", self.out, reader, "2000-01", "2026-11-20"),
+                         "the service does not offer 2026-10 or anything older")
+        self.assertEqual(self.manifest("keeps_three_weeks", "2026-11")["days"]["2026-11-07"]["status"], "not available")
+        self.assertIn("refuses automated readers", collect.backfill("refuses", self.out, reader, "2000-01", "2026-11-20"))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "refuses", "2026", "10")))
+        self.assertIn("failed 15 times in a row", collect.backfill("is_down", self.out, reader, "2000-01", "2026-11-20"))
+        for _ in range(2):  # a failed date is tried three times in all, and then it counts as finished
+            collect.backfill("is_down", self.out, reader, "2000-01", "2026-11-20")
+        self.assertEqual(self.manifest("is_down", "2026-11")["days"]["2026-11-01"]["attempts"], 3)
+        self.assertTrue(store.Month(self.out, "is_down", "2026-11").is_finished("2026-11-01"))
+
+    def test_the_index_counts_the_collection_and_checks_every_hash(self):
+        def works(reader, day):
+            return [core.record(source="works", title="Steel tariff", region="Europe", issue_date=day)]
+
+        self.use(works=works)
+        collect.main(["--dates", "2026-11-20,2026-11-21", "--out", self.out, "--delay", "0"])
+        self.assertEqual(index.main(["--out", self.out, "--check"]), 0)
+        with open(os.path.join(self.out, "coverage.csv"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines()[1], "works,WORKS,Gazette of works,2026-11,2,0,0,0,0,2,2")
+        with open(os.path.join(self.out, "SHA256SUMS"), encoding="utf-8") as handle:
+            sums = handle.read().splitlines()
+        path = os.path.join(self.out, "works", "2026", "11", "2026-11-20.jsonl.gz")
+        with open(path, "rb") as handle:
+            self.assertEqual(sums[0], "%s  %s" % (core.sha256(handle.read()), path.replace(os.sep, "/")))
+        with open(os.path.join(self.out, "STATUS.md"), encoding="utf-8") as handle:
+            self.assertIn("**2 records** from 1 governments, on 2 collected dates", handle.read())
+        with open(path, "wb") as handle:  # a file that was changed after it was collected is found
+            handle.write(store.pack(b'{"title": "changed"}\n'))
+        self.assertEqual(index.main(["--out", self.out, "--check"]), 1)
+
+    def test_the_plan_file_and_bad_dates(self):
+        path = os.path.join(self.out, "plan.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("# a note\noldest=1994-01  # the first year of the Federal Register's service\n")
+        self.assertEqual(collect.read_plan(path), {"oldest": "1994-01"})
+        self.assertEqual(collect.month_before("2026-01"), "2025-12")
+        self.assertEqual(collect.days_of("2026-02", "2026-02-03"), ["2026-02-01", "2026-02-02", "2026-02-03"])
+        self.assertEqual(len(collect.days_of("2024-02", "2026-12-31")), 29)
         for bad in ("2026-13-40", "20261120", "2026-11-20; rm -rf /"):
             with self.assertRaises((SystemExit, ValueError)):
                 collect.parse_days(bad)

@@ -15,9 +15,10 @@ import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from html.parser import HTMLParser
 
-from .core import clean, decode, record
+from .core import NotAvailable, clean, decode, record
 
 US, EUROPE, CANADA_MEXICO, SOUTH_AMERICA, OCEANIA = "United States", "Europe", "Canada and Mexico", "South America", "Oceania"
+MIDDLE_EAST = "Middle East and North Africa"
 
 
 def _list(value):
@@ -272,11 +273,28 @@ SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
              cdm:expression_title ?title }
   OPTIONAL { ?work cdm:work_title ?worktitle }
 } LIMIT 10000"""
+# Before October 2023 the Official Journal was published in numbered issues, and the query service
+# links each act to its issue. From October 1, 2023 each act is published on its own.
+EU_ACT_BY_ACT_SINCE = "2023-10-01"
+EU_ISSUES_QUERY = """PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
+  ?work cdm:resource_legal_published_in_official-journal ?journal .
+  ?journal cdm:publication_general_date_publication "%s"^^xsd:date .
+  OPTIONAL { ?work cdm:resource_legal_id_celex ?celex }
+  OPTIONAL { ?work cdm:resource_legal_eli ?eli }
+  OPTIONAL { ?journal cdm:official-journal_part_of_collection_document ?collection }
+  OPTIONAL { ?expression cdm:expression_belongs_to_work ?work ;
+             cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> ;
+             cdm:expression_title ?title }
+  OPTIONAL { ?work cdm:work_title ?worktitle }
+} LIMIT 10000"""
 EU_SERIES = {"OJ-L": "L series (legislation)", "OJ-C": "C series (information and notices)"}
 
 
 def eu_official_journal(reader, day):
-    rows = sparql(reader, "https://publications.europa.eu/webapi/rdf/sparql", EU_QUERY % day, ("celex", "eli", "title"))
+    query = EU_QUERY if day >= EU_ACT_BY_ACT_SINCE else EU_ISSUES_QUERY
+    rows = sparql(reader, "https://publications.europa.eu/webapi/rdf/sparql", query % day, ("celex", "eli", "title"))
     acts = {}
     for row in rows:
         key = row.get("celex") or row.get("eli")
@@ -389,8 +407,8 @@ def fr_jorf(reader, day):
     oldest = min(re.findall(r'href="JORF_(\d{8})-\d+\.tar\.gz"', listing), default="")
     if not names and oldest and stamp < oldest:
         # The folder keeps daily files for a few weeks only. Older issues are inside one large yearly file.
-        raise IOError("the open data folder holds daily files from %s-%s-%s onwards, and this date is earlier"
-                      % (oldest[:4], oldest[4:6], oldest[6:]))
+        raise NotAvailable("the open data folder holds daily files from %s-%s-%s onwards, and this date is earlier"
+                           % (oldest[:4], oldest[4:6], oldest[6:]))
     for name in names:
         status, archive = reader.get(folder + name)
         _answered(status)
@@ -460,7 +478,8 @@ def pl_journals(reader, day):
         status, body = reader.get("https://api.sejm.gov.pl/eli/acts/%s/%s" % (publisher, day[:4]), reuse=True)
         _answered(status)
         for item in json.loads(body).get("items") or []:
-            if item.get("promulgation") != day:
+            # Older acts carry the date of announcement and no date of promulgation.
+            if (item.get("promulgation") or item.get("announcementDate")) != day:
                 continue
             eli = item.get("ELI") or ""
             found.append(record(
@@ -571,6 +590,29 @@ def au_legislation(reader, day):
     return found
 
 
+# ---------------------------------------------------------------- Türkiye: Resmî Gazete
+
+def tr_resmi_gazete(reader, day):
+    stamp = day.replace("-", "")
+    index = "https://www.resmigazete.gov.tr/eskiler/%s/%s/%s.htm" % (day[:4], day[5:7], stamp)
+    status, body = reader.get(index)
+    if status == 404:
+        return []
+    _answered(status)
+    found, seen = [], set()
+    for href, text, heading in anchors(decode(body, "cp1254")):
+        name = href.split("#")[0].rsplit("/", 1)[-1]
+        # The items of an issue are files named after its date, such as 20261120-1.htm or 20261120-2.pdf.
+        if not re.match(r"^%s(?:M\d+)?-\d+(?:-\d+)?\.(?:htm|html|pdf)$" % stamp, name, re.IGNORECASE) or not text or name in seen:
+            continue
+        seen.add(name)
+        found.append(record(
+            source="tr_resmi_gazete", government="Türkiye", region=MIDDLE_EAST, gazette="Resmî Gazete", issue_date=day,
+            section=heading, native_id=name, title=re.sub(r"^[\s\u2013\u2014-]+", "", text),
+            official_link=urllib.parse.urljoin(index, href)))
+    return found
+
+
 # The order here is the order of the output.
 SOURCES = {
     "us_federal_register": (us_federal_register, "United States federal government", "Federal Register"),
@@ -587,4 +629,5 @@ SOURCES = {
     "uk_legislation": (uk_legislation, "United Kingdom", "legislation.gov.uk, new legislation"),
     "uk_gazette": (uk_gazette, "United Kingdom", "The Gazette, notices of the state and of public bodies"),
     "au_legislation": (au_legislation, "Australia", "Federal Register of Legislation"),
+    "tr_resmi_gazete": (tr_resmi_gazete, "Türkiye", "Resmî Gazete"),
 }
