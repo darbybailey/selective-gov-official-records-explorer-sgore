@@ -26,6 +26,12 @@
    "file": "2026-12-02.jsonl.gz",
    "file_sha256": "d18789787e9e63524d8877658cba7cd4c16976d16927916f583a84be11135884",
    "items": 24,
+   "last_attempt": {
+    "collected_at": "2026-12-05T05:35:45Z",
+    "collector_version": "0.3.0",
+    "note": "OSError: the query service did not answer the question (status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>; status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>)",
+    "status": "failed"
+   },
    "marked": 1,
    "requests": [
     {
@@ -45,6 +51,12 @@
    "file": "2026-12-03.jsonl.gz",
    "file_sha256": "227b59cf60fb090550d22ba6359f83a2db7ce4a78d8ae53802b7c8de2bafaa67",
    "items": 14,
+   "last_attempt": {
+    "collected_at": "2026-12-05T05:37:16Z",
+    "collector_version": "0.3.0",
+    "note": "OSError: the query service did not answer the question (status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>; status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>)",
+    "status": "failed"
+   },
    "marked": 1,
    "requests": [
     {
@@ -58,18 +70,27 @@
    "status": "collected"
   },
   "2026-12-04": {
-   "collected_at": "2026-12-05T00:11:51Z",
+   "attempts": 1,
+   "collected_at": "2026-12-05T05:38:46Z",
    "collector_version": "0.3.0",
+   "note": "OSError: the query service did not answer the question (status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>; status 504: <html> <head><title>504 Gateway Time-out</title></head> <body> <center><h1>504 Gateway Time-out</h1></center> </body> </html>)",
    "requests": [
     {
-     "bytes": 47,
-     "fetched_at": "2026-12-05T00:11:51Z",
-     "sha256": "f39b2a22039d10db3b2f30d4a8c1a0366b67d5165db4f3fa4c8a6ec21623df44",
-     "status": 200,
+     "bytes": 132,
+     "fetched_at": "2026-12-05T05:38:01Z",
+     "sha256": "ac3d2ee82ed9f1e9c9550e5de29c9e0b059296ffd1c5e1b28e2c1ac7d9a7ca66",
+     "status": 504,
      "url": "https://publications.europa.eu/webapi/rdf/sparql?query=PREFIX+cdm%3A+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fontology%2Fcdm%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fcelex+%3Feli+%3Fcollection+%3Ftitle+%3Fworktitle+WHERE+%7B%0A++%3Fwork+cdm%3Aofficial-journal-act_date_publication+%222026-12-04%22%5E%5Exsd%3Adate+.%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_id_celex+%3Fcelex+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_eli+%3Feli+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aofficial-journal-act_part_of_collection_document+%3Fcollection+%7D%0A++OPTIONAL+%7B+%3Fexpression+cdm%3Aexpression_belongs_to_work+%3Fwork+%3B%0A+++++++++++++cdm%3Aexpression_uses_language+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fresource%2Fauthority%2Flanguage%2FENG%3E+%3B%0A+++++++++++++cdm%3Aexpression_title+%3Ftitle+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Awork_title+%3Fworktitle+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    },
+    {
+     "bytes": 132,
+     "fetched_at": "2026-12-05T05:38:46Z",
+     "sha256": "ac3d2ee82ed9f1e9c9550e5de29c9e0b059296ffd1c5e1b28e2c1ac7d9a7ca66",
+     "status": 504,
+     "url": "https://publications.europa.eu/webapi/rdf/sparql?query=PREFIX+cdm%3A+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fontology%2Fcdm%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fcelex+%3Feli+%3Fcollection+%3Ftitle+%3Fworktitle+WHERE+%7B%0A++%3Fwork+cdm%3Aofficial-journal-act_date_publication+%222026-12-04%22%5E%5Exsd%3Adate+.%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_id_celex+%3Fcelex+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_eli+%3Feli+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aofficial-journal-act_part_of_collection_document+%3Fcollection+%7D%0A++OPTIONAL+%7B+%3Fexpression+cdm%3Aexpression_belongs_to_work+%3Fwork+%3B%0A+++++++++++++cdm%3Aexpression_uses_language+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fresource%2Fauthority%2Flanguage%2FENG%3E+%3B%0A+++++++++++++cdm%3Aexpression_title+%3Ftitle+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Awork_title+%3Fworktitle+%7D%0A%7D+LIMIT+10000&format=application%2Fsparql-results%2Bjson"
     }
    ],
-   "status": "no items found"
+   "status": "failed"
   }
  },
  "gazette": "Official Journal of the European Union",
