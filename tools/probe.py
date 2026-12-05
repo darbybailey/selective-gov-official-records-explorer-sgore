@@ -1,71 +1,58 @@
-"""Asks official gazette sites whether they let this collector in, and prints one line for each.
-
-This is a tool for whoever adds a source. It uses the same careful reader as the collector, so it
-reads each site's robots.txt first, and it writes nothing to the data folder.
-
-    python tools/probe.py
-
-"answered" means that the site allowed the address and sent a page. It does not mean that the page
-can be read as a list of items: several of these sites build their pages inside the browser.
-"""
+"""A one-time look at range queries for Luxembourg and Switzerland, and at the filters of The Gazette."""
+import json
 import os
 import sys
+import time
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sgore.core import Reader, Refused  # noqa: E402
+from sgore import sources  # noqa: E402
+from sgore.core import Reader  # noqa: E402
 
-# Government, gazette, and one address on the gazette's own official site.
-SITES = (
-    ("Austria", "Bundesgesetzblatt", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth"),
-    ("Belgium", "Moniteur belge", "https://www.ejustice.just.fgov.be/cgi/summary.pl?language=fr"),
-    ("Brazil", "Diário Oficial da União", "https://www.in.gov.br/leiturajornal"),
-    ("Chile", "Diario Oficial", "https://www.diariooficial.interior.gob.cl/edicionelectronica/"),
-    ("China", "Ministry of Commerce policy releases", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html"),
-    ("China", "State Council policy releases", "https://www.gov.cn/zhengce/zuixin/"),
-    ("Colombia", "Diario Oficial", "https://svrpubindc.imprenta.gov.co/diario/"),
-    ("Croatia", "Narodne novine", "https://narodne-novine.nn.hr/"),
-    ("Czechia", "Sbírka zákonů", "https://www.e-sbirka.cz/"),
-    ("Denmark", "Lovtidende", "https://www.lovtidende.dk/"),
-    ("Estonia", "Riigi Teataja", "https://www.riigiteataja.ee/"),
-    ("Finland", "Suomen säädöskokoelma", "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=2"),
-    ("Germany", "Bundesgesetzblatt", "https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml"),
-    ("Hong Kong", "Government Gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php"),
-    ("India", "Gazette of India", "https://egazette.gov.in/"),
-    ("Ireland", "Iris Oifigiúil", "https://www.irisoifigiuil.ie/"),
-    ("Italy", "Gazzetta Ufficiale", "https://www.gazzettaufficiale.it/"),
-    ("Japan", "Kanpō", "https://www.kanpo.go.jp/"),
-    ("Kenya", "Kenya Gazette", "https://new.kenyalaw.org/gazettes/"),
-    ("Netherlands", "Staatsblad and Staatscourant", "https://repository.overheid.nl/sru?version=2.0&operation=searchRetrieve&maximumRecords=1&query=c.product-area%3D%3Dofficielepublicaties"),
-    ("New Zealand", "New Zealand Gazette", "https://gazette.govt.nz/"),
-    ("Norway", "Norsk Lovtidend", "https://lovdata.no/register/lovtidend"),
-    ("Peru", "El Peruano", "https://diariooficial.elperuano.pe/Normas"),
-    ("Philippines", "Official Gazette", "https://www.officialgazette.gov.ph/"),
-    ("Portugal", "Diário da República", "https://diariodarepublica.pt/dr/home"),
-    ("Russia", "Official publication of legal acts", "http://publication.pravo.gov.ru/"),
-    ("Saudi Arabia", "Umm Al-Qura", "https://uqn.gov.sa/"),
-    ("Singapore", "Government Gazette", "https://www.egazette.gov.sg/"),
-    ("South Africa", "Government Gazette", "https://www.gpwonline.co.za/"),
-    ("South Korea", "Gwanbo", "https://gwanbo.go.kr/"),
-    ("Sweden", "Svensk författningssamling", "https://svenskforfattningssamling.se/"),
-    ("Taiwan", "Executive Yuan Gazette", "https://gazette.nat.gov.tw/egFront/index.do"),
-    ("Turkey", "Resmî Gazete", "https://www.resmigazete.gov.tr/"),
-    ("Uruguay", "Diario Oficial", "https://www.impo.com.uy/diariooficial/"),
-)
+RANGE = """PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?act ?date ?lang ?title WHERE {
+  ?act jolux:publicationDate ?date ; a jolux:Act .
+  FILTER(?date >= "%s"^^xsd:date && ?date <= "%s"^^xsd:date)
+  OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
+} LIMIT 10000"""
 
 
 def main():
-    reader = Reader(delay=1.0, timeout=40, retries=0)
-    for government, gazette, url in SITES:
+    reader = Reader(delay=2.0, timeout=120, retries=0)
+    for name, endpoint, first, last in (("lu", "https://data.legilux.public.lu/sparqlendpoint", "2025-01-01", "2025-06-30"),
+                                        ("lu", "https://data.legilux.public.lu/sparqlendpoint", "1975-01-01", "1975-12-31"),
+                                        ("ch", "https://fedlex.data.admin.ch/sparqlendpoint", "2025-03-01", "2025-03-31")):
+        started = time.time()
         try:
-            status, body = reader.get(url)
-            outcome = "answered" if status == 200 and b"Request Rejected" not in body[:400] else "did not answer"
-            detail = "status %s, %d bytes" % (status, len(body))
-        except Refused as refusal:
-            outcome, detail = "refused", str(refusal)
+            rows = sources.sparql(reader, endpoint, RANGE % (first, last), ("act", "date", "lang", "title"))
+            days = sorted({row["date"][:10] for row in rows})
+            print("RANGE | %s | %s to %s | %d rows, %d acts, %d dates (%s..%s), %.1f seconds | %s" % (
+                name, first, last, len(rows), len({row["act"] for row in rows}), len(days), days[:1], days[-1:], time.time() - started,
+                {row["lang"][-3:] for row in rows}))
         except Exception as error:
-            outcome, detail = "not reached", str(error)[:140]
-        print("PROBE | %s | %s | %s | %s" % (government, gazette, outcome, detail))
+            print("RANGE | %s | %s to %s | failed after %.1f seconds | %s" % (name, first, last, time.time() - started, str(error)[:200]))
+
+    base = "https://www.thegazette.co.uk/all-notices/notice/data.json?results-page-size=100&start-publish-date=2026-11-01&end-publish-date=2026-11-21"
+    tries = [("no filter", "")]
+    tries += [("categorycode G1%02d000000" % n, "&categorycode=G1%02d000000" % n) for n in range(1, 21)]
+    tries += [("categorycode G2%02d000000" % n, "&categorycode=G2%02d000000" % n) for n in (1, 5, 6)]
+    tries += [("categorycode G3%02d000000" % n, "&categorycode=G3%02d000000" % n) for n in (1, 5, 6, 7, 8)]
+    tries += [("noticetypes twice", "&noticetypes=1501&noticetypes=1601"), ("noticetypes with a plus", "&noticetypes=1501+1601"),
+              ("noticetypes with a comma", "&noticetypes=1501,1601"), ("noticetypes 1501 alone", "&noticetypes=1501"),
+              ("noticetypes 1601 alone", "&noticetypes=1601")]
+    for label, extra in tries:
+        try:
+            status, body = reader.get(base + extra)
+            data = json.loads(body) if status == 200 else {}
+            codes = {}
+            for entry in sources._list(data.get("entry")):
+                code = str(entry.get("f:notice-code"))
+                codes[code] = codes.get(code, 0) + 1
+            print("GAZETTE | %s | status %s, total %s, codes on the first page: %s" % (label, status, data.get("f:total"), sorted(codes.items())[:14]))
+        except Exception as error:
+            print("GAZETTE | %s | failed | %s" % (label, str(error)[:160]))
 
 
 if __name__ == "__main__":
