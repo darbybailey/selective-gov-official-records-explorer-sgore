@@ -455,16 +455,63 @@ def ch_fedlex(reader, day):
     return found
 
 
+def _lu_record(day, act, title):
+    name = act.split("/eli/", 1)[-1]
+    part = "Mémorial A" if name.startswith("etat/leg/") else "Mémorial B" if name.startswith("etat/adm/") else ""
+    return record(
+        source="lu_legilux", government="Luxembourg", region=EUROPE,
+        gazette="Journal officiel du Grand-Duché de Luxembourg" + (", " + part if part else ""),
+        issue_date=day, native_id=name, title=title, official_link="https://legilux.public.lu/eli/" + name)
+
+
 def lu_legilux(reader, day):
-    found = []
-    for act, title in jolux_acts(reader, "https://data.legilux.public.lu/sparqlendpoint", day, ("FRA", "DEU")):
-        name = act.split("/eli/", 1)[-1]
-        part = "Mémorial A" if name.startswith("etat/leg/") else "Mémorial B" if name.startswith("etat/adm/") else ""
-        found.append(record(
-            source="lu_legilux", government="Luxembourg", region=EUROPE,
-            gazette="Journal officiel du Grand-Duché de Luxembourg" + (", " + part if part else ""),
-            issue_date=day, native_id=name, title=title, official_link="https://legilux.public.lu/eli/" + name))
+    return [_lu_record(day, act, title)
+            for act, title in jolux_acts(reader, "https://data.legilux.public.lu/sparqlendpoint", day, ("FRA", "DEU"))]
+
+
+JOLUX_RANGE_QUERY = """PREFIX jolux: <http://data.legilux.public.lu/resource/ontology/jolux#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT DISTINCT ?act ?date ?lang ?title WHERE {
+  ?act jolux:publicationDate ?date ; a jolux:Act .
+  FILTER(?date >= "%s"^^xsd:date && ?date <= "%s"^^xsd:date)
+  OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
+} LIMIT 10000"""
+ROWS_THAT_MAY_BE_CUT_OFF = 10000
+
+
+def jolux_range(reader, endpoint, first, last, languages):
+    """Acts published from first to last, from a service that uses the JOLux data model: {date: [(address, title)]}.
+
+    One question covers the whole range. When the answer is as long as the service allows, it may be
+    cut off, so the range is asked for again in two halves.
+    """
+    rows = sparql(reader, endpoint, JOLUX_RANGE_QUERY % (first, last), ("act", "date", "lang", "title"))
+    if len(rows) >= ROWS_THAT_MAY_BE_CUT_OFF:
+        start, end = date.fromisoformat(first), date.fromisoformat(last)
+        if start == end:
+            raise IOError("the answer for %s may be cut off" % first)
+        middle = start + (end - start) // 2
+        found = jolux_range(reader, endpoint, first, middle.isoformat(), languages)
+        found.update(jolux_range(reader, endpoint, (middle + timedelta(days=1)).isoformat(), last, languages))
+        return found
+    acts = {}
+    for row in rows:
+        day = (row.get("date") or "")[:10]
+        if row.get("act") and first <= day <= last:
+            titles = acts.setdefault((day, row["act"]), {})
+            if row.get("title"):
+                titles.setdefault((row.get("lang") or "").rsplit("/", 1)[-1], row["title"].replace("\\n", " "))
+    found = {}
+    for day, act in sorted(acts):
+        titles = acts[(day, act)]
+        found.setdefault(day, []).append((act, next((titles[l] for l in languages if l in titles), "") or next(iter(titles.values()), "")))
     return found
+
+
+def lu_legilux_range(reader, first, last):
+    """Every date from first to last in one question: {date: records}."""
+    found = jolux_range(reader, "https://data.legilux.public.lu/sparqlendpoint", first, last, ("FRA", "DEU"))
+    return {day: [_lu_record(day, act, title) for act, title in pairs] for day, pairs in found.items()}
 
 
 # ---------------------------------------------------------------- Poland: Dziennik Ustaw and Monitor Polski
@@ -528,34 +575,64 @@ def uk_legislation(reader, day):
 UK_GAZETTE_FIRST_CODE_NOT_COLLECTED = 2300
 
 
-def uk_gazette(reader, day):
-    base = ("https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s"
-            "&results-page-size=100&results-page=" % (day, day))
-    found, seen, page = [], set(), 1
-    while page <= 80:
-        status, body = reader.get(base + str(page))
+def _gazette_record(entry, day, seen):
+    code = str(entry.get("f:notice-code") or "")
+    number = str(entry.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
+    if not code.isdigit() or int(code) >= UK_GAZETTE_FIRST_CODE_NOT_COLLECTED or not number or number in seen:
+        return None
+    seen.add(number)
+    category = entry.get("category")
+    # The feed gives the name of the category as the title, and the first words of the notice as its content.
+    opening = html.unescape(re.sub(r"<[^>]+>", " ", _text(entry.get("content"))))
+    return record(
+        source="uk_gazette", government="United Kingdom", region=EUROPE, gazette="The Gazette", issue_date=day,
+        section="Notice code " + code, type=_text(category.get("@term") if isinstance(category, dict) else category),
+        native_id=number, title=_text(entry.get("title")), summary=opening,
+        official_link="https://www.thegazette.co.uk/notice/" + number)
+
+
+def _gazette_pages(reader, address):
+    """Every entry of a search of the notice feed, page by page."""
+    page = 1
+    while page <= 400:
+        status, body = reader.get(address + "&results-page-size=100&results-page=%d" % page)
         if status == 404:
-            break
+            return
         _answered(status)
         data = json.loads(body)
         entries = _list(data.get("entry"))
         for entry in entries:
-            code = str(entry.get("f:notice-code") or "")
-            number = str(entry.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
-            if not code.isdigit() or int(code) >= UK_GAZETTE_FIRST_CODE_NOT_COLLECTED or not number or number in seen:
-                continue
-            seen.add(number)
-            category = entry.get("category")
-            # The feed gives the name of the category as the title, and the first words of the notice as its content.
-            opening = html.unescape(re.sub(r"<[^>]+>", " ", _text(entry.get("content"))))
-            found.append(record(
-                source="uk_gazette", government="United Kingdom", region=EUROPE, gazette="The Gazette", issue_date=day,
-                section="Notice code " + code, type=_text(category.get("@term") if isinstance(category, dict) else category),
-                native_id=number, title=_text(entry.get("title")), summary=opening,
-                official_link="https://www.thegazette.co.uk/notice/" + number))
+            yield entry
         if not entries or page * 100 >= int(data.get("f:total") or 0):
-            break
+            return
         page += 1
+
+
+def uk_gazette(reader, day):
+    address = "https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s" % (day, day)
+    seen = set()
+    found = [_gazette_record(entry, day, seen) for entry in _gazette_pages(reader, address)]
+    return [rec for rec in found if rec]
+
+
+# The feed can be asked for chosen notice codes. Codes run from 01 upward inside each group, and the groups of
+# the state and of public bodies are 11 to 22, so the codes 01 to 49 of each of those groups are asked for.
+UK_GAZETTE_CODES = ",".join("%d%02d" % (group, number) for group in range(11, 23) for number in range(1, 50))
+
+
+def uk_gazette_range(reader, first, last):
+    """Every date from first to last with the wanted notice codes only: {date: records}. This is much faster than
+    reading every notice of every date, because most notices are insolvency notices that are not collected."""
+    address = ("https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=%s&end-publish-date=%s&noticetypes=%s"
+               % (first, last, UK_GAZETTE_CODES))
+    found, seen = {}, set()
+    for entry in _gazette_pages(reader, address):
+        day = str(entry.get("published") or "")[:10]
+        if not first <= day <= last:
+            raise IOError("a notice in the answer has no date inside the range that was asked for")
+        rec = _gazette_record(entry, day, seen)
+        if rec:
+            found.setdefault(day, []).append(rec)
     return found
 
 
@@ -671,6 +748,13 @@ def tr_resmi_gazete(reader, day):
             official_link=urllib.parse.urljoin(index, href)))
     return found
 
+
+# Sources that can be asked for a whole range of dates in one go. The number is how many months one question covers.
+# The walk back uses these and falls back to asking date by date when a range does not work.
+RANGES = {
+    "lu_legilux": (lu_legilux_range, 12),
+    "uk_gazette": (uk_gazette_range, 1),
+}
 
 # The order here is the order of the output.
 SOURCES = {

@@ -80,11 +80,16 @@ class Robots(unittest.TestCase):
         answers = [(429, b"slow down"), (200, b"ok")]
         reader._open = lambda url, headers=None: (200, b"") if url.endswith("/robots.txt") else answers.pop(0)
         self.assertEqual(reader.get("https://example.gov/x"), (200, b"ok"))
-        self.assertEqual(reader.waits["example.gov"], 6.0)
+        self.assertEqual(reader.waits["example.gov"], 10.0)
         reader._open = lambda url, headers=None: (429, b"slow down")
         with self.assertRaises(core.Busy):
             reader.get("https://example.gov/y")
-        self.assertEqual(reader.waits["example.gov"], 48.0)
+        self.assertEqual(reader.waits["example.gov"], 120.0)
+        self.assertEqual(reader.log[-1]["status"], 429)
+        reader._open = lambda url, headers=None: (200, b"ok")
+        for _ in range(40):  # after forty answers in a row the site is asked a little more often again
+            reader.get("https://example.gov/z")
+        self.assertEqual(reader.waits["example.gov"], 102.0)
 
     def test_a_site_that_stops_answering_is_asked_half_as_often(self):
         reader = core.Reader(delay=0, retries=1)
@@ -366,6 +371,29 @@ class Sources(unittest.TestCase):
         with self.assertRaises(core.NotAvailable):
             sources.cn_state_council(reader, "2026-11-09")
 
+    def test_luxembourg_and_the_gazette_can_be_asked_for_a_range(self):
+        table = ('"act","date","lang","title"\n'
+                 '"http://data.legilux.public.lu/eli/etat/leg/loi/2025/03/04/a80/jo","2025-03-07","http://publications.europa.eu/resource/authority/language/FRA","Loi du 4 mars 2025"\n'
+                 '"http://data.legilux.public.lu/eli/etat/adm/pa/2025/03/10/b900/jo","2025-03-12","http://publications.europa.eu/resource/authority/language/FRA","Arrêté"\n'
+                 '"http://data.legilux.public.lu/eli/etat/adm/pa/2025/03/10/b901/jo","2025-03-12",,\n')
+        found = sources.lu_legilux_range(FakeReader({"https://data.legilux.public.lu/sparqlendpoint": (200, table)}), "2025-01-01", "2025-12-31")
+        self.assertEqual({day: [r["native_id"] for r in records] for day, records in found.items()},
+                         {"2025-03-07": ["etat/leg/loi/2025/03/04/a80/jo"],
+                          "2025-03-12": ["etat/adm/pa/2025/03/10/b900/jo", "etat/adm/pa/2025/03/10/b901/jo"]})
+        self.assertEqual(found["2025-03-07"][0]["issue_date"], "2025-03-07")
+        self.assertTrue(found["2025-03-07"][0]["gazette"].endswith("Mémorial A"))
+
+        def notice(number, code, published):
+            return {"id": "https://www.thegazette.co.uk/id/notice/%d" % number, "f:notice-code": code, "title": "Road Traffic Acts",
+                    "category": {"@term": "Road Traffic Acts"}, "content": "<p>A road order</p>", "published": published}
+
+        reader = FakeReader({"https://www.thegazette.co.uk/all-notices/notice/data.json": (200, json.dumps(
+            {"f:total": "3", "entry": [notice(1, "1501", "2026-10-05T09:00:00"), notice(2, "1601", "2026-10-06T09:00:00"), notice(3, "2503", "2026-10-06T10:00:00")]}))})
+        found = sources.uk_gazette_range(reader, "2026-10-01", "2026-10-31")
+        self.assertEqual({day: [r["native_id"] for r in records] for day, records in found.items()}, {"2026-10-05": ["1"], "2026-10-06": ["2"]})
+        self.assertIn("noticetypes=1101,1102", reader.log[0]["url"])
+        self.assertIn("start-publish-date=2026-10-01&end-publish-date=2026-10-31", reader.log[0]["url"])
+
     def test_australia_reads_titles_registered_on_the_day(self):
         first = {"@odata.count": 3, "value": [
             {"id": "F2026N00849", "name": "Health Insurance Notifiable Instrument 2026", "collection": "NotifiableInstrument"},
@@ -560,6 +588,41 @@ class Collecting(unittest.TestCase):
         box = store.Month(self.out, "is_down", "2026-11")
         box.days["2026-11-01"]["note"] = "OSError: could not read https://example.gov/x (TimeoutError: timed out)"
         self.assertFalse(box.is_finished("2026-11-01"))  # a site that did not answer says nothing about the date
+
+    def test_the_walk_back_asks_for_a_range_where_a_source_offers_one(self):
+        asked = {"ranges": [], "days": []}
+
+        def by_range(reader, first, last):
+            asked["ranges"].append((first, last))
+            if first < "2026-07-01":
+                raise IOError("the answer was not the table that was asked for")
+            return {"2026-10-05": [core.record(source="ranged", title="Steel tariff", region="Europe", issue_date="2026-10-05")],
+                    "2026-11-02": [core.record(source="ranged", title="A notice", issue_date="2026-11-02")]}
+
+        def by_day(reader, day):
+            asked["days"].append(day)
+            return [core.record(source="ranged", title="Notice of " + day, issue_date=day)] if day.endswith("-01") else []
+
+        self.use(ranged=by_day)
+        saved = dict(collect.RANGES)
+        collect.RANGES.clear()
+        collect.RANGES["ranged"] = (by_range, 6)
+        try:
+            reason = collect.backfill("ranged", self.out, FakeReader({}), "2026-06", "2026-11-20")
+        finally:
+            collect.RANGES.clear()
+            collect.RANGES.update(saved)
+        self.assertEqual(reason, "every month back to 2026-06 is finished")
+        self.assertEqual(asked["ranges"], [("2026-07-01", "2026-11-20"), ("2026-01-01", "2026-06-30")])  # one question for five months
+        self.assertEqual(len(asked["days"]), 30)  # the range for June did not work, so each date of June was asked for
+        october = self.manifest("ranged", "2026-10")
+        self.assertEqual((october["days"]["2026-10-05"]["items"], october["days"]["2026-10-05"]["marked"]), (1, 1))
+        self.assertEqual(october["days"]["2026-10-06"]["status"], "no items found")
+        self.assertEqual([(r["first"], r["last"]) for r in october["range_requests"]], [("2026-07-01", "2026-11-20")])
+        self.assertEqual(self.manifest("ranged", "2026-06")["days"]["2026-06-01"]["items"], 1)
+        self.assertEqual(collect.block_of("2026-11", 12, "2026-12-04"), ("2026-01-01", "2026-12-04"))
+        self.assertEqual(collect.block_of("2025-02", 1, "2026-12-04"), ("2025-02-01", "2025-02-28"))
+        self.assertEqual(collect.block_of("2025-12", 6, "2026-12-04"), ("2025-07-01", "2025-12-31"))
 
     def test_the_index_counts_the_collection_and_checks_every_hash(self):
         def works(reader, day):

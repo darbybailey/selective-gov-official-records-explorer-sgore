@@ -88,7 +88,11 @@ class NotAvailable(Exception):
 
 
 # Sites that asked the collector to slow down at the usual pace. The wait is in seconds between requests.
-SLOWER_SITES = {"www.boletinoficial.gob.ar": 5.0, "data.legilux.public.lu": 5.0}
+# Argentina's site answers with status 429 after about forty requests in a few minutes. Luxembourg's query service
+# stops answering a computer for most of an hour after about twenty-five requests in a few minutes.
+SLOWER_SITES = {"www.boletinoficial.gob.ar": 15.0, "data.legilux.public.lu": 150.0}
+TIMES_TO_STAND_STILL = 3       # how often one request stands still when a site answers with status 429
+LONGEST_STAND_STILL = 1200.0   # seconds
 
 
 class Reader:
@@ -99,7 +103,9 @@ class Reader:
         self.timeout = timeout
         self.retries = retries
         self.last = {}    # site -> time of the last request
-        self.waits = dict(SLOWER_SITES)  # site -> seconds between requests, where a site needs more than the usual wait
+        self.usual = dict(SLOWER_SITES)  # site -> seconds between requests, where a site needs more than the usual wait
+        self.waits = dict(SLOWER_SITES)  # site -> seconds between requests right now, which grows when a site turns the collector away
+        self.streak = {}                 # site -> answers in a row since the site last turned the collector away
         self.pause_when_busy = 60.0      # seconds to stand still when a site answers with status 429
         self.retry_after = ""            # what the last answer said about when to come back
         self.robots = {}  # site -> rules, or a sentence that says why the site is not read
@@ -148,12 +154,26 @@ class Reader:
                     self.robots[site] = rules
                     asked = rules.crawl_delay(USER_AGENT)
                     if asked:  # the site asks robots to wait this many seconds between requests
-                        self.waits[parts.netloc] = min(max(self.delay, self.waits.get(parts.netloc, 0), float(asked)), 30.0)
+                        self.usual[parts.netloc] = max(self.usual.get(parts.netloc, self.delay), min(float(asked), 30.0))
+                        self.waits[parts.netloc] = max(self.waits.get(parts.netloc, 0), self.usual[parts.netloc])
         rules = self.robots[site]
         if isinstance(rules, str):
             raise Refused(rules)
         if not rules.can_fetch(USER_AGENT, url):
             raise Refused("robots.txt does not allow %s" % (parts.path or "/"))
+
+    def _slower(self, site, floor, ceiling):
+        """Ask a site half as often from now on, within the floor and the ceiling, and never more often than before."""
+        current = self.waits.get(site, self.delay)
+        self.waits[site] = max(current, min(max(current * 2, floor), ceiling))
+        self.streak[site] = 0
+
+    def _settle(self, site):
+        """After forty answers in a row, ask a slowed site a little more often again, down to its usual wait."""
+        self.streak[site] = self.streak.get(site, 0) + 1
+        if self.streak[site] >= 40 and site in self.waits:
+            self.waits[site] = max(self.usual.get(site, self.delay), self.waits[site] * 0.85)
+            self.streak[site] = 0
 
     def get(self, url, headers=None, reuse=False):
         """Return (status, body) for an address, after checking robots.txt. Every request is logged.
@@ -165,33 +185,38 @@ class Reader:
             status, body, entry = self.kept[url]
             self.log.append(dict(entry, reused=True))
             return status, body
-        problem = ""
-        for attempt in range(self.retries + 1):
+        site = urllib.parse.urlsplit(url).netloc
+        problem, attempt, turned_away = "", 0, 0
+        while attempt <= self.retries:
             try:
                 status, body = self._open(url, headers)
             except Exception as error:
                 # The site did not answer. Ask it half as often from now on, in case it is turning the collector away.
                 problem = "%s: %s" % (type(error).__name__, error)
-                site = urllib.parse.urlsplit(url).netloc
-                self.waits[site] = min(max(self.waits.get(site, self.delay) * 2, 6.0), 60.0)
+                self._slower(site, 6.0, 60.0)
                 time.sleep(4 * (attempt + 1) if self.pause_when_busy else 0)
+                attempt += 1
                 continue
             if status == 429:
-                # The site says the collector asks too often: stand still, then ask this site half as often.
-                site = urllib.parse.urlsplit(url).netloc
-                self.waits[site] = min(max(self.waits.get(site, self.delay) * 2, 6.0), 60.0)
-                if attempt < self.retries:
+                # The site says the collector asks too often. Stand still for as long as the site says, then ask it half as often.
+                self._slower(site, 10.0, 120.0)
+                turned_away += 1
+                if turned_away <= TIMES_TO_STAND_STILL:
                     asked = float(self.retry_after) if self.retry_after.isdigit() else self.pause_when_busy
-                    time.sleep(min(asked, 300.0) if self.pause_when_busy else 0)
+                    time.sleep(min(asked, LONGEST_STAND_STILL) if self.pause_when_busy else 0)
                     continue
-                self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()})
-                raise Busy("the site asked the collector to slow down (status 429)")
+                self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now(),
+                                 "retry_after": self.retry_after})
+                raise Busy("the site asked the collector to slow down (status 429%s)"
+                           % (", and to come back after %s seconds" % self.retry_after if self.retry_after else ""))
             if status >= 500 and attempt < self.retries:
                 problem = "status %d" % status
-                time.sleep(4 * (attempt + 1))
+                time.sleep(4 * (attempt + 1) if self.pause_when_busy else 0)
+                attempt += 1
                 continue
             entry = {"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()}
             self.log.append(entry)
+            self._settle(site)
             if reuse and status == 200:
                 self.kept[url] = (status, body, entry)
                 while len(self.kept) > 6:  # a long run keeps only the few answers it is still using

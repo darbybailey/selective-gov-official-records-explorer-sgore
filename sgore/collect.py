@@ -19,9 +19,9 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from .core import Busy, NotAvailable, Reader, Refused
+from .core import Busy, NotAvailable, Reader, Refused, now
 from .select import marks
-from .sources import SOURCES
+from .sources import RANGES, SOURCES
 from .store import Month
 
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -119,13 +119,65 @@ def collect_days(name, days, out, reader, hook=""):
             run_hook(hook, name)
 
 
+def block_of(month, months, last_day):
+    """The first and last date of the block of whole months that holds this month, cut off at last_day."""
+    year, number = int(month[:4]), int(month[5:7])
+    first_month = (number - 1) // months * months + 1
+    after = date(year + (first_month + months - 1) // 12, (first_month + months - 1) % 12 + 1, 1)
+    return "%04d-%02d-01" % (year, first_month), min((after - timedelta(days=1)).isoformat(), last_day)
+
+
+def ask_for_range(name, first, last, reader):
+    """Ask one source for every date from first to last in one go.
+
+    Returns a block: the range, the records of each date, and the requests that were made. A block
+    that did not work holds the status and the note in place of the records.
+    """
+    block = {"first": first, "last": last, "collected_at": now(), "by_day": None, "status": "failed", "note": ""}
+    try:
+        by_day = RANGES[name][0](reader, first, last)
+        for records in by_day.values():
+            for rec in records:
+                rec["marks"] = marks(rec)
+        block["by_day"] = by_day
+    except Busy as busy:
+        block.update(status="postponed", note=str(busy))
+    except Exception as error:  # a range that does not work is asked for date by date
+        block["note"] = "%s: %s" % (type(error).__name__, error)
+    block["requests"], reader.log = list(reader.log), []
+    return block
+
+
 def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
     """Walk back month by month from last_day to the month named oldest. Returns the reason the walk ended."""
-    month, empty_months, failures = last_day[:7], 0, 0
+    month, empty_months, failures, block = last_day[:7], 0, 0, None
     while month >= oldest:
         box = open_month(out, name, month)
         days = days_of(month, last_day)
         todo = [day for day in days if not box.is_finished(day)]
+        worked = bool(todo)
+        if name in RANGES and len(todo) > 3:
+            if deadline and time.time() > deadline:
+                return "the time for this run was used up in %s" % month
+            first, last = block_of(month, RANGES[name][1], last_day)
+            if not block or (block["first"], block["last"]) != (first, last):
+                block = ask_for_range(name, first, last, reader)
+            if block["status"] == "postponed":
+                box.record(todo[0], {"status": "postponed", "note": block["note"], "records": None, "requests": block["requests"]})
+                if box.save():
+                    run_hook(hook, name)
+                return "the site asked the collector to slow down in %s, so this run stopped there" % month
+            if block["by_day"] is None:
+                print("%s  %-22s the range %s to %s did not work (%s), so each date is asked for" % (month, name, first, last, block["note"][:200]), flush=True)
+            else:
+                for day in todo:
+                    records = block["by_day"].get(day, [])
+                    box.record(day, {"status": "collected" if records else "no items found", "note": "", "records": records, "requests": []})
+                asked = {"first": first, "last": last, "collected_at": block["collected_at"], "requests": block["requests"]}
+                if asked not in box.manifest.setdefault("range_requests", []):
+                    box.manifest["range_requests"].append(asked)
+                    box.changed = True
+                todo = []
         for day in todo:
             if deadline and time.time() > deadline:
                 if box.save():
@@ -142,7 +194,7 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
         if box.save():
             run_hook(hook, name)
         statuses = [box.status(day) for day in days]
-        if todo:
+        if worked:
             print("%s  %-22s %s" % (month, name, ", ".join("%d %s" % (statuses.count(s), s) for s in sorted(set(statuses)) if s)), flush=True)
         if failures >= FAILURES_IN_A_ROW_THAT_END_A_RUN:
             return "the service failed %d times in a row in %s, so this run stopped" % (failures, month)
