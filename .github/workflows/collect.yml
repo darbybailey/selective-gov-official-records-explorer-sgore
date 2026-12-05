@@ -8,7 +8,7 @@ name: Collect official gazette indexes
 # A run starts in three ways:
 # 1. Four times a day by itself, once this file is on the main branch.
 # 2. In the Actions tab: choose this workflow and press "Run workflow".
-# 3. On a branch whose name starts with claude/: change requests/backfill.txt.
+# 3. On a branch whose name starts with claude/: change requests/run.txt or requests/backfill.txt.
 
 on:
   schedule:
@@ -25,6 +25,7 @@ on:
     branches: ["claude/**"]
     paths:
       - "requests/backfill.txt"
+      - "requests/run.txt"
 
 permissions:
   contents: write

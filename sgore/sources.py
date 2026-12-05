@@ -18,7 +18,7 @@ from html.parser import HTMLParser
 from .core import NotAvailable, clean, decode, record
 
 US, EUROPE, CANADA_MEXICO, SOUTH_AMERICA, OCEANIA = "United States", "Europe", "Canada and Mexico", "South America", "Oceania"
-MIDDLE_EAST = "Middle East and North Africa"
+MIDDLE_EAST, EAST_ASIA = "Middle East and North Africa", "East Asia"
 
 
 def _list(value):
@@ -590,6 +590,65 @@ def au_legislation(reader, day):
     return found
 
 
+# ---------------------------------------------------------------- Austria: Bundesgesetzblatt
+
+def at_bgbl(reader, day):
+    base = ("https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth&Kundmachung.Von=%s&Kundmachung.Bis=%s"
+            "&DokumenteProSeite=OneHundred&Seitennummer=" % (day, day))
+    found, seen, page = [], set(), 1
+    while page <= 20:
+        status, body = reader.get(base + str(page))
+        _answered(status)
+        result = json.loads(body).get("OgdSearchResult") or {}
+        if result.get("Error"):
+            raise IOError("the service answered with an error: %s" % clean((result["Error"] or {}).get("Message"))[:200])
+        results = result.get("OgdDocumentResults") or {}
+        references = _list(results.get("OgdDocumentReference"))
+        for reference in references:
+            meta = (reference.get("Data") or {}).get("Metadaten") or {}
+            technical, federal = meta.get("Technisch") or {}, meta.get("Bundesrecht") or {}
+            issue = federal.get("BgblAuth") or {}
+            identifier = technical.get("ID") or ""
+            if not identifier or identifier in seen or (issue.get("Ausgabedatum") or day) != day:
+                continue
+            seen.add(identifier)
+            found.append(record(
+                source="at_bgbl", government="Austria", region=EUROPE, gazette="Bundesgesetzblatt für die Republik Österreich",
+                issue_date=day, issue=issue.get("Bgblnummer"), section=issue.get("Teil"), issuing_body=_text(technical.get("Organ")),
+                type=issue.get("Typ"), native_id=identifier, title=federal.get("Titel") or federal.get("Kurztitel"),
+                summary=federal.get("Kurztitel") if federal.get("Titel") else "", official_link=federal.get("Eli"),
+                document_link=(meta.get("Allgemein") or {}).get("DokumentUrl")))
+        hits = results.get("Hits") or {}
+        if not references or page * int(hits.get("@pageSize") or 100) >= int(hits.get("#text") or 0):
+            break
+        page += 1
+    return found
+
+
+# ---------------------------------------------------------------- China: State Council policy releases
+
+def cn_state_council(reader, day):
+    # One list holds the State Council's policy releases with the date of each, so one run asks for it once.
+    status, body = reader.get("https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json", reuse=True)
+    _answered(status)
+    items = [item for item in json.loads(decode(body).lstrip(chr(0xFEFF))) if isinstance(item, dict)]
+    oldest = min((str(item.get("DOCRELPUBTIME"))[:10] for item in items if item.get("DOCRELPUBTIME")), default="")
+    if oldest and day < oldest:
+        raise NotAvailable("the list of policy releases starts on %s, and this date is earlier" % oldest)
+    found, seen = [], set()
+    for item in items:
+        link = item.get("URL") or ""
+        if str(item.get("DOCRELPUBTIME") or "")[:10] != day or not link or link in seen:
+            continue
+        seen.add(link)
+        number = re.search(r"content_(\d+)", link)
+        found.append(record(
+            source="cn_state_council", government="China", region=EAST_ASIA, gazette="State Council policy releases (gov.cn)",
+            issue_date=day, native_id=number.group(1) if number else link, title=item.get("TITLE"), summary=item.get("SUB_TITLE"),
+            official_link=link))
+    return found
+
+
 # ---------------------------------------------------------------- Türkiye: Resmî Gazete
 
 def tr_resmi_gazete(reader, day):
@@ -629,5 +688,7 @@ SOURCES = {
     "uk_legislation": (uk_legislation, "United Kingdom", "legislation.gov.uk, new legislation"),
     "uk_gazette": (uk_gazette, "United Kingdom", "The Gazette, notices of the state and of public bodies"),
     "au_legislation": (au_legislation, "Australia", "Federal Register of Legislation"),
+    "at_bgbl": (at_bgbl, "Austria", "Bundesgesetzblatt für die Republik Österreich"),
     "tr_resmi_gazete": (tr_resmi_gazete, "Türkiye", "Resmî Gazete"),
+    "cn_state_council": (cn_state_council, "China", "State Council policy releases (gov.cn)"),
 }

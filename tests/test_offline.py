@@ -307,6 +307,38 @@ class Sources(unittest.TestCase):
         self.assertEqual(found[1]["official_link"], "https://www.resmigazete.gov.tr/eskiler/2026/11/20261120-2.pdf")
         self.assertEqual(sources.tr_resmi_gazete(FakeReader({}), "2026-11-22"), [])
 
+    def test_austria_reads_the_federal_law_gazette(self):
+        def answer(total, references):
+            return json.dumps({"OgdSearchResult": {"OgdDocumentResults": {"Hits": {"@pageNumber": "1", "@pageSize": "100", "#text": str(total)},
+                                                                         "OgdDocumentReference": references}}})
+
+        one = {"Data": {"Metadaten": {"Technisch": {"ID": "BGBLA_2026_II_334", "Organ": "BMF (Bundesministerium für Finanzen)"},
+                                      "Allgemein": {"DokumentUrl": "https://ogd.ris.bka.gv.at/eli/bgbl/II/2026/334/20261130"},
+                                      "Bundesrecht": {"Kurztitel": "Treibstoffpreisabfederungsverordnung Dezember 2026", "Titel": "Verordnung über Treibstoffe",
+                                                      "Eli": "https://www.ris.bka.gv.at/eli/bgbl/II/2026/334/20261130",
+                                                      "BgblAuth": {"Bgblnummer": "BGBl. II Nr. 334/2026", "Teil": "Teil2", "Ausgabedatum": "2026-11-30", "Typ": "Verordnung"}}}}}
+        reader = FakeReader({"https://data.bka.gv.at/ris/api/v2.6/Bundesrecht": (200, answer(1, one))})  # a single result is not a list
+        found = sources.at_bgbl(reader, "2026-11-30")
+        self.assertEqual([(r["native_id"], r["issue"], r["type"], r["title"]) for r in found],
+                         [("BGBLA_2026_II_334", "BGBl. II Nr. 334/2026", "Verordnung", "Verordnung über Treibstoffe")])
+        self.assertEqual(found[0]["official_link"], "https://www.ris.bka.gv.at/eli/bgbl/II/2026/334/20261130")
+        self.assertIn("Kundmachung.Von=2026-11-30&Kundmachung.Bis=2026-11-30", reader.log[0]["url"])
+        self.assertEqual(sources.at_bgbl(FakeReader({"https://data.bka.gv.at/": (200, answer(0, None))}), "2026-11-20"), [])
+        with self.assertRaises(IOError):
+            sources.at_bgbl(FakeReader({"https://data.bka.gv.at/": (200, json.dumps({"OgdSearchResult": {"Error": {"Message": "Schema Validation Error"}}}))}), "2026-11-20")
+
+    def test_china_reads_the_state_council_list(self):
+        listing = json.dumps([{"TITLE": "稀土管理条例实施办法", "SUB_TITLE": "", "URL": "https://www.gov.cn/zhengce/content/202611/content_7087643.htm", "DOCRELPUBTIME": "2026-11-30"},
+                              {"TITLE": "基金会管理条例", "SUB_TITLE": "", "URL": "https://www.gov.cn/zhengce/content/202611/content_7085661.htm", "DOCRELPUBTIME": "2026-11-10"}],
+                             ensure_ascii=False)
+        reader = FakeReader({"https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json": (200, listing)})
+        found = sources.cn_state_council(reader, "2026-11-30")
+        self.assertEqual([(r["native_id"], r["title"]) for r in found], [("7087643", "稀土管理条例实施办法")])
+        self.assertEqual(marks(found[0]), ["materials_or_structures"])
+        self.assertEqual(sources.cn_state_council(reader, "2026-11-20"), [])
+        with self.assertRaises(core.NotAvailable):
+            sources.cn_state_council(reader, "2026-11-09")
+
     def test_australia_reads_titles_registered_on_the_day(self):
         first = {"@odata.count": 3, "value": [
             {"id": "F2026N00849", "name": "Health Insurance Notifiable Instrument 2026", "collection": "NotifiableInstrument"},

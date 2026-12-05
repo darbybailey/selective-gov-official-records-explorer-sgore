@@ -32,7 +32,7 @@ UNITED_STATES = [
     _any([r"\bunited states\b", r"\bestados unidos\b(?!\s+mexicanos)", r"\b[ée]tats-unis\b(?!\s+(?:du\s+mexique|mexicains))",
           r"\bstany zjednoczone\b(?!\s+meksyku)",
           r"\bstan[óo]w zjednoczonych\b", r"\bstanami zjednoczonymi\b", r"\bvereinigten? staaten\b", r"\bstati uniti\b",
-          r"\bverenigde staten\b"]),
+          r"\bverenigde staten\b", r"\bamerika birleşik devletleri\b", "美国", "美利坚"]),
     _any([r"\bUSA\b", r"\bU\.S\.", r"\bEE\. ?UU\."], re.UNICODE),  # these three are matched in capital letters only
 ]
 # An agreement made at the United Nations is named for New York in every gazette, so New York is not counted
@@ -54,7 +54,8 @@ TRADE_MEASURE = [
           r"\bsalvaguardias?\b", r"\bderechos compensatorios\b", r"\bcuotas compensatorias\b", r"\bdoble uso\b",
           r"\bdireitos? antidumping\b", r"\bmedidas? compensat[óo]rias?\b", r"\bdroits? de douane\b",
           r"\bcontingents? tarifaires?\b", r"\bdouble usage\b", r"\bc[łl]a antydumpingowe\b",
-          r"\bkontyngent(?:y|u|ów)? taryfow", r"\bzollkontingent", r"\beinfuhrz[oö]ll", r"\bausfuhrkontroll"]),
+          r"\bkontyngent(?:y|u|ów)? taryfow", r"\bzollkontingent", r"\beinfuhrz[oö]ll", r"\bausfuhrkontroll",
+          r"\bdampinge\b", r"\bgümrük vergi", r"\bithalatta korunma\b", "关税", "反倾销", "反补贴", "出口管制", "两用物项"]),
 ]
 MATERIALS_OR_STRUCTURES = [
     _any([r"\bsteel\b", r"\baceros?\b", r"\baços?\b", r"\baciers?\b", r"\bstal(?:i|ą|owe|owych|owy|owego)?\b", r"\bstahl",
@@ -70,13 +71,15 @@ MATERIALS_OR_STRUCTURES = [
           r"\bcomposite materials?\b", r"\bmateriales compuestos\b", r"\bmatériaux composites\b",
           r"\badditive manufacturing\b", r"\bfabricación aditiva\b", r"\bfabrication additive\b",
           r"\bceramics?\b", r"\bcerámic[ao]s?\b", r"\bcerâmic[ao]s?\b", r"\bcement\b", r"\bcemento\b", r"\bcimento\b",
-          r"\bconcrete\b", r"\bhormigón\b", r"\bpolymers?\b", r"\bpolímeros?\b", r"\bpolymères?\b", r"\bpolimer(?:y|ów)?\b"]),
+          r"\bconcrete\b", r"\bhormigón\b", r"\bpolymers?\b", r"\bpolímeros?\b", r"\bpolymères?\b", r"\bpolimer(?:y|ów)?\b",
+          r"\bçeli[kğ]", r"\balüminyum\b", r"\byarı ?iletken", "稀土", "钢铁", "半导体", "集成电路", "新材料", "碳纤维", "关键矿产",
+          "有色金属"]),
 ]
 AEROSPACE = [
     _any([r"\baerospace\b", r"\baeroespacial(?:es)?\b", r"\baérospatial(?:e|es|aux)?\b", r"\baeronautics?\b",
           r"\baeronáutic[ao]s?\b", r"\baéronautiques?\b", r"\bspacecraft\b", r"\bsatellites?\b", r"\bsatélites?\b",
           r"\bsatelliten\b", r"\blaunch vehicles?\b", r"\bluft- und raumfahrt", r"\braumfahrt", r"\blotnicz(?:y|a|e|ego|ych)\b",
-          r"\bkosmiczn"]),
+          r"\bkosmiczn", r"\bhavacılık\b", r"\buydu(?:lar)?\b", "航空航天", "航天", "卫星"]),
 ]
 
 MARKS = (

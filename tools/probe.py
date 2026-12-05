@@ -1,82 +1,71 @@
-"""A one-time look at a few official services that are not read yet."""
-import json
+"""Asks official gazette sites whether they let this collector in, and prints one line for each.
+
+This is a tool for whoever adds a source. It uses the same careful reader as the collector, so it
+reads each site's robots.txt first, and it writes nothing to the data folder.
+
+    python tools/probe.py
+
+"answered" means that the site allowed the address and sent a page. It does not mean that the page
+can be read as a list of items: several of these sites build their pages inside the browser.
+"""
 import os
-import re
 import sys
-import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sgore import sources  # noqa: E402
-from sgore.core import Reader, Refused, decode  # noqa: E402
+from sgore.core import Reader, Refused  # noqa: E402
 
-READER = Reader(delay=1.0, timeout=45, retries=0)
-
-
-def get(label, url, headers=None):
-    try:
-        status, body = READER.get(url, headers)
-    except Refused as refusal:
-        print("== %s | REFUSED %s" % (label, refusal))
-        return None
-    except Exception as error:
-        print("== %s | FAILED %s" % (label, str(error)[:160]))
-        return None
-    print("== %s | status %s, %d bytes" % (label, status, len(body)))
-    return body if status == 200 else None
-
-
-def links(body, pattern, limit, around=None, fallback="cp1252"):
-    page = decode(body, fallback)
-    found = [(h, t, s) for h, t, s in sources.anchors(page) if re.search(pattern, h) and t]
-    print("   %d links match %s" % (len(found), pattern))
-    for href, text, heading in found[:limit]:
-        print("   %s | %s | %s" % (href[:100], text[:110], heading[:60]))
-    if around and around in page:
-        at = page.find(around)
-        print("   RAW: " + " ".join(page[max(0, at - 700):at + 1500].split()))
+# Government, gazette, and one address on the gazette's own official site.
+SITES = (
+    ("Austria", "Bundesgesetzblatt", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth"),
+    ("Belgium", "Moniteur belge", "https://www.ejustice.just.fgov.be/cgi/summary.pl?language=fr"),
+    ("Brazil", "Diário Oficial da União", "https://www.in.gov.br/leiturajornal"),
+    ("Chile", "Diario Oficial", "https://www.diariooficial.interior.gob.cl/edicionelectronica/"),
+    ("China", "Ministry of Commerce policy releases", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html"),
+    ("China", "State Council policy releases", "https://www.gov.cn/zhengce/zuixin/"),
+    ("Colombia", "Diario Oficial", "https://svrpubindc.imprenta.gov.co/diario/"),
+    ("Croatia", "Narodne novine", "https://narodne-novine.nn.hr/"),
+    ("Czechia", "Sbírka zákonů", "https://www.e-sbirka.cz/"),
+    ("Denmark", "Lovtidende", "https://www.lovtidende.dk/"),
+    ("Estonia", "Riigi Teataja", "https://www.riigiteataja.ee/"),
+    ("Finland", "Suomen säädöskokoelma", "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=2"),
+    ("Germany", "Bundesgesetzblatt", "https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml"),
+    ("Hong Kong", "Government Gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php"),
+    ("India", "Gazette of India", "https://egazette.gov.in/"),
+    ("Ireland", "Iris Oifigiúil", "https://www.irisoifigiuil.ie/"),
+    ("Italy", "Gazzetta Ufficiale", "https://www.gazzettaufficiale.it/"),
+    ("Japan", "Kanpō", "https://www.kanpo.go.jp/"),
+    ("Kenya", "Kenya Gazette", "https://new.kenyalaw.org/gazettes/"),
+    ("Netherlands", "Staatsblad and Staatscourant", "https://repository.overheid.nl/sru?version=2.0&operation=searchRetrieve&maximumRecords=1&query=c.product-area%3D%3Dofficielepublicaties"),
+    ("New Zealand", "New Zealand Gazette", "https://gazette.govt.nz/"),
+    ("Norway", "Norsk Lovtidend", "https://lovdata.no/register/lovtidend"),
+    ("Peru", "El Peruano", "https://diariooficial.elperuano.pe/Normas"),
+    ("Philippines", "Official Gazette", "https://www.officialgazette.gov.ph/"),
+    ("Portugal", "Diário da República", "https://diariodarepublica.pt/dr/home"),
+    ("Russia", "Official publication of legal acts", "http://publication.pravo.gov.ru/"),
+    ("Saudi Arabia", "Umm Al-Qura", "https://uqn.gov.sa/"),
+    ("Singapore", "Government Gazette", "https://www.egazette.gov.sg/"),
+    ("South Africa", "Government Gazette", "https://www.gpwonline.co.za/"),
+    ("South Korea", "Gwanbo", "https://gwanbo.go.kr/"),
+    ("Sweden", "Svensk författningssamling", "https://svenskforfattningssamling.se/"),
+    ("Taiwan", "Executive Yuan Gazette", "https://gazette.nat.gov.tw/egFront/index.do"),
+    ("Turkey", "Resmî Gazete", "https://www.resmigazete.gov.tr/"),
+    ("Uruguay", "Diario Oficial", "https://www.impo.com.uy/diariooficial/"),
+)
 
 
 def main():
-    body = get("jp kanpo contents of one day", "https://www.kanpo.go.jp/20261120/20261120.fullcontents.html")
-    if body:
-        page = decode(body)
-        print("   charset: %s" % re.findall(r"charset=[\"']?([\w-]+)", page[:2000]))
-        links(body, r".", 40, around="pdf")
-    body = get("jp kanpo one issue", "https://www.kanpo.go.jp/20261120/20261120h01833/20261120h018330000f.html")
-    if body:
-        links(body, r".", 25)
-    body = get("hr narodne novine one issue", "https://narodne-novine.nn.hr/search.aspx?sortiraj=4&kategorija=1&godina=2026&broj=130&rpp=200&qtype=1&pretraga=da")
-    if body:
-        links(body, r"clanci", 12, around="clanci/sluzbeni")
-    body = get("hk list of gazette", "https://egazette.gld.gov.hk/en/list-of-gazette")
-    if body:
-        links(body, r"gazette|volume|issue", 14)
-    body = get("sg browse", "https://www.egazette.gov.sg/egazette-browse/")
-    if body:
-        links(body, r".", 12)
-        print("   scripts: %s" % re.findall(r'src="([^"]+)"', decode(body))[:8])
-    body = get("dk retsinformation recent date", "https://api.retsinformation.dk/v1/Documents?date=2026-12-03")
-    if body:
-        print("   " + " ".join(decode(body).split())[:900])
-    body = get("at ris one month", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth&Kundmachung.Von=2026-11-01&Kundmachung.Bis=2026-11-30&DokumenteProSeite=Ten")
-    if body:
-        print("   " + " ".join(decode(body).split())[:1500])
-    body = get("ru publication list", "http://publication.pravo.gov.ru/api/Documents?PublishDateSearchType=0&PublishDateFrom=20.11.2026&PublishDateTo=20.11.2026&PageSize=3&Index=1")
-    if body:
-        print("   " + " ".join(decode(body).split())[:900])
-    body = get("nz gazette search", "https://gazette.govt.nz/notice/search?noticeType=&dateStart=20+Nov+2026&dateEnd=20+Nov+2026")
-    if body:
-        links(body, r"/notice/id/", 8)
-    body = get("cn state council list data", "https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json")
-    if body:
-        print("   " + " ".join(decode(body).split())[:700])
-    body = get("ee riigi teataja new acts", "https://www.riigiteataja.ee/api/oigusakt_otsing/1/otsi?leht=1&limiit=3&avaldatud=2026-11-20")
-    if body:
-        print("   " + " ".join(decode(body).split())[:400])
-    body = get("ie iris oifigiuil", "https://www.irisoifigiuil.ie/")
-    if body:
-        links(body, r"\.pdf|archive|currentissues", 8)
+    reader = Reader(delay=1.0, timeout=40, retries=0)
+    for government, gazette, url in SITES:
+        try:
+            status, body = reader.get(url)
+            outcome = "answered" if status == 200 and b"Request Rejected" not in body[:400] else "did not answer"
+            detail = "status %s, %d bytes" % (status, len(body))
+        except Refused as refusal:
+            outcome, detail = "refused", str(refusal)
+        except Exception as error:
+            outcome, detail = "not reached", str(error)[:140]
+        print("PROBE | %s | %s | %s | %s" % (government, gazette, outcome, detail))
 
 
 if __name__ == "__main__":
