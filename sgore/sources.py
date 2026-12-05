@@ -292,9 +292,11 @@ SELECT DISTINCT ?celex ?eli ?collection ?title ?worktitle WHERE {
 EU_SERIES = {"OJ-L": "L series (legislation)", "OJ-C": "C series (information and notices)"}
 
 
-def eu_official_journal(reader, day):
-    query = EU_QUERY if day >= EU_ACT_BY_ACT_SINCE else EU_ISSUES_QUERY
-    rows = sparql(reader, "https://publications.europa.eu/webapi/rdf/sparql", query % day, ("celex", "eli", "title"))
+EU_SERVICE = "https://publications.europa.eu/webapi/rdf/sparql"
+
+
+def _eu_records(rows, day):
+    """The rows of one date as records, one for each act."""
     acts = {}
     for row in rows:
         key = row.get("celex") or row.get("eli")
@@ -314,6 +316,52 @@ def eu_official_journal(reader, day):
             native_id=key, title=act["title"] or act["worktitle"], official_link=text_link or act["eli"],
             document_link=act["eli"] if text_link else ""))
     return found
+
+
+def eu_official_journal(reader, day):
+    query = EU_QUERY if day >= EU_ACT_BY_ACT_SINCE else EU_ISSUES_QUERY
+    return _eu_records(sparql(reader, EU_SERVICE, query % day, ("celex", "eli", "title")), day)
+
+
+# The same two questions for a range of dates. The date of each act comes back with it.
+EU_RANGE_QUERY = EU_QUERY.replace("SELECT DISTINCT ?celex", "SELECT DISTINCT ?date ?celex").replace(
+    'cdm:official-journal-act_date_publication "%s"^^xsd:date .',
+    'cdm:official-journal-act_date_publication ?date .\n  FILTER(?date >= "%s"^^xsd:date && ?date <= "%s"^^xsd:date)')
+EU_ISSUES_RANGE_QUERY = EU_ISSUES_QUERY.replace("SELECT DISTINCT ?celex", "SELECT DISTINCT ?date ?celex").replace(
+    'cdm:publication_general_date_publication "%s"^^xsd:date .',
+    'cdm:publication_general_date_publication ?date .\n  FILTER(?date >= "%s"^^xsd:date && ?date <= "%s"^^xsd:date)')
+assert "?date >=" in EU_RANGE_QUERY and "?date >=" in EU_ISSUES_RANGE_QUERY
+ROWS_THAT_MAY_BE_CUT_OFF = 10000
+
+
+def sparql_range(reader, endpoint, query, first, last, columns):
+    """The rows of a question about a range of dates. An answer as long as the service allows may be cut off,
+    so such a range is asked for again in two halves."""
+    rows = sparql(reader, endpoint, query % (first, last), columns)
+    if len(rows) < ROWS_THAT_MAY_BE_CUT_OFF:
+        return rows
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    if start == end:
+        raise IOError("the answer for %s may be cut off" % first)
+    middle = start + (end - start) // 2
+    return (sparql_range(reader, endpoint, query, first, middle.isoformat(), columns)
+            + sparql_range(reader, endpoint, query, (middle + timedelta(days=1)).isoformat(), last, columns))
+
+
+def eu_official_journal_range(reader, first, last):
+    """Every date from first to last in one question: {date: records}."""
+    if first < EU_ACT_BY_ACT_SINCE <= last:  # the range holds both ways of publishing, so each part is asked for in its own way
+        day_before = (date.fromisoformat(EU_ACT_BY_ACT_SINCE) - timedelta(days=1)).isoformat()
+        found = eu_official_journal_range(reader, first, day_before)
+        found.update(eu_official_journal_range(reader, EU_ACT_BY_ACT_SINCE, last))
+        return found
+    query = EU_RANGE_QUERY if first >= EU_ACT_BY_ACT_SINCE else EU_ISSUES_RANGE_QUERY
+    by_day = {}
+    for row in sparql_range(reader, EU_SERVICE, query, first, last, ("date", "celex", "eli", "title")):
+        day = (row.get("date") or "")[:10]
+        if first <= day <= last:
+            by_day.setdefault(day, []).append(row)
+    return {day: _eu_records(rows, day) for day, rows in by_day.items()}
 
 
 # ---------------------------------------------------------------- Spain: Boletín Oficial del Estado
@@ -444,15 +492,23 @@ def jolux_acts(reader, endpoint, day, languages):
     return pairs
 
 
-def ch_fedlex(reader, day):
+def _ch_record(day, act, title):
     gazettes = {"fga": "Bundesblatt (Federal Gazette)", "oc": "Amtliche Sammlung des Bundesrechts (Official Compilation of Federal Legislation)"}
-    found = []
-    for act, title in jolux_acts(reader, "https://fedlex.data.admin.ch/sparqlendpoint", day, ("DEU", "FRA", "ITA")):
-        name = act.split("/eli/", 1)[-1]
-        found.append(record(
-            source="ch_fedlex", government="Switzerland", region=EUROPE, gazette=gazettes.get(name.split("/")[0], "Fedlex"),
-            issue_date=day, native_id=name, title=title, official_link="https://www.fedlex.admin.ch/eli/%s/de" % name))
-    return found
+    name = act.split("/eli/", 1)[-1]
+    return record(
+        source="ch_fedlex", government="Switzerland", region=EUROPE, gazette=gazettes.get(name.split("/")[0], "Fedlex"),
+        issue_date=day, native_id=name, title=title, official_link="https://www.fedlex.admin.ch/eli/%s/de" % name)
+
+
+def ch_fedlex(reader, day):
+    return [_ch_record(day, act, title)
+            for act, title in jolux_acts(reader, "https://fedlex.data.admin.ch/sparqlendpoint", day, ("DEU", "FRA", "ITA"))]
+
+
+def ch_fedlex_range(reader, first, last):
+    """Every date from first to last in one question: {date: records}."""
+    found = jolux_range(reader, "https://fedlex.data.admin.ch/sparqlendpoint", first, last, ("DEU", "FRA", "ITA"))
+    return {day: [_ch_record(day, act, title) for act, title in pairs] for day, pairs in found.items()}
 
 
 def _lu_record(day, act, title):
@@ -476,26 +532,10 @@ SELECT DISTINCT ?act ?date ?lang ?title WHERE {
   FILTER(?date >= "%s"^^xsd:date && ?date <= "%s"^^xsd:date)
   OPTIONAL { ?act jolux:isRealizedBy ?e . ?e jolux:title ?title ; jolux:language ?lang }
 } LIMIT 10000"""
-ROWS_THAT_MAY_BE_CUT_OFF = 10000
-
-
 def jolux_range(reader, endpoint, first, last, languages):
-    """Acts published from first to last, from a service that uses the JOLux data model: {date: [(address, title)]}.
-
-    One question covers the whole range. When the answer is as long as the service allows, it may be
-    cut off, so the range is asked for again in two halves.
-    """
-    rows = sparql(reader, endpoint, JOLUX_RANGE_QUERY % (first, last), ("act", "date", "lang", "title"))
-    if len(rows) >= ROWS_THAT_MAY_BE_CUT_OFF:
-        start, end = date.fromisoformat(first), date.fromisoformat(last)
-        if start == end:
-            raise IOError("the answer for %s may be cut off" % first)
-        middle = start + (end - start) // 2
-        found = jolux_range(reader, endpoint, first, middle.isoformat(), languages)
-        found.update(jolux_range(reader, endpoint, (middle + timedelta(days=1)).isoformat(), last, languages))
-        return found
+    """Acts published from first to last, from a service that uses the JOLux data model: {date: [(address, title)]}."""
     acts = {}
-    for row in rows:
+    for row in sparql_range(reader, endpoint, JOLUX_RANGE_QUERY, first, last, ("act", "date", "lang", "title")):
         day = (row.get("date") or "")[:10]
         if row.get("act") and first <= day <= last:
             titles = acts.setdefault((day, row["act"]), {})
@@ -752,6 +792,8 @@ def tr_resmi_gazete(reader, day):
 # Sources that can be asked for a whole range of dates in one go. The number is how many months one question covers.
 # The walk back uses these and falls back to asking date by date when a range does not work.
 RANGES = {
+    "eu_official_journal": (eu_official_journal_range, 1),
+    "ch_fedlex": (ch_fedlex_range, 1),
     "lu_legilux": (lu_legilux_range, 12),
     "uk_gazette": (uk_gazette_range, 1),
 }

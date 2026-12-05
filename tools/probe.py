@@ -1,71 +1,79 @@
-"""Asks official gazette sites whether they let this collector in, and prints one line for each.
-
-This is a tool for whoever adds a source. It uses the same careful reader as the collector, so it
-reads each site's robots.txt first, and it writes nothing to the data folder.
-
-    python tools/probe.py
-
-"answered" means that the site allowed the address and sent a page. It does not mean that the page
-can be read as a list of items: several of these sites build their pages inside the browser.
-"""
+"""A one-time test of the range readers for the European Union and Switzerland against what was collected date by date,
+and a look at two official data sets that could add older years for Argentina and France."""
+import json
 import os
+import re
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sgore.core import Reader, Refused  # noqa: E402
+from sgore import sources  # noqa: E402
+from sgore.core import Reader, Refused, decode  # noqa: E402
+from sgore.store import Month  # noqa: E402
 
-# Government, gazette, and one address on the gazette's own official site.
-SITES = (
-    ("Austria", "Bundesgesetzblatt", "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAuth"),
-    ("Belgium", "Moniteur belge", "https://www.ejustice.just.fgov.be/cgi/summary.pl?language=fr"),
-    ("Brazil", "Diário Oficial da União", "https://www.in.gov.br/leiturajornal"),
-    ("Chile", "Diario Oficial", "https://www.diariooficial.interior.gob.cl/edicionelectronica/"),
-    ("China", "Ministry of Commerce policy releases", "https://www.mofcom.gov.cn/zwgk/zcfb/index.html"),
-    ("China", "State Council policy releases", "https://www.gov.cn/zhengce/zuixin/"),
-    ("Colombia", "Diario Oficial", "https://svrpubindc.imprenta.gov.co/diario/"),
-    ("Croatia", "Narodne novine", "https://narodne-novine.nn.hr/"),
-    ("Czechia", "Sbírka zákonů", "https://www.e-sbirka.cz/"),
-    ("Denmark", "Lovtidende", "https://www.lovtidende.dk/"),
-    ("Estonia", "Riigi Teataja", "https://www.riigiteataja.ee/"),
-    ("Finland", "Suomen säädöskokoelma", "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=2"),
-    ("Germany", "Bundesgesetzblatt", "https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml"),
-    ("Hong Kong", "Government Gazette", "https://www.gld.gov.hk/egazette/english/gazette/toc.php"),
-    ("India", "Gazette of India", "https://egazette.gov.in/"),
-    ("Ireland", "Iris Oifigiúil", "https://www.irisoifigiuil.ie/"),
-    ("Italy", "Gazzetta Ufficiale", "https://www.gazzettaufficiale.it/"),
-    ("Japan", "Kanpō", "https://www.kanpo.go.jp/"),
-    ("Kenya", "Kenya Gazette", "https://new.kenyalaw.org/gazettes/"),
-    ("Netherlands", "Staatsblad and Staatscourant", "https://repository.overheid.nl/sru?version=2.0&operation=searchRetrieve&maximumRecords=1&query=c.product-area%3D%3Dofficielepublicaties"),
-    ("New Zealand", "New Zealand Gazette", "https://gazette.govt.nz/"),
-    ("Norway", "Norsk Lovtidend", "https://lovdata.no/register/lovtidend"),
-    ("Peru", "El Peruano", "https://diariooficial.elperuano.pe/Normas"),
-    ("Philippines", "Official Gazette", "https://www.officialgazette.gov.ph/"),
-    ("Portugal", "Diário da República", "https://diariodarepublica.pt/dr/home"),
-    ("Russia", "Official publication of legal acts", "http://publication.pravo.gov.ru/"),
-    ("Saudi Arabia", "Umm Al-Qura", "https://uqn.gov.sa/"),
-    ("Singapore", "Government Gazette", "https://www.egazette.gov.sg/"),
-    ("South Africa", "Government Gazette", "https://www.gpwonline.co.za/"),
-    ("South Korea", "Gwanbo", "https://gwanbo.go.kr/"),
-    ("Sweden", "Svensk författningssamling", "https://svenskforfattningssamling.se/"),
-    ("Taiwan", "Executive Yuan Gazette", "https://gazette.nat.gov.tw/egFront/index.do"),
-    ("Turkey", "Resmî Gazete", "https://www.resmigazete.gov.tr/"),
-    ("Uruguay", "Diario Oficial", "https://www.impo.com.uy/diariooficial/"),
-)
+
+def compare(name, found, first, last):
+    month = Month("data", name, first[:7])
+    differences = 0
+    for day in sorted(set(found) | {d for d in month.days if first <= d <= last}):
+        stored = {rec["native_id"] for rec in month.records(day)}
+        ranged = {rec["native_id"] for rec in found.get(day, [])}
+        if stored != ranged:
+            differences += 1
+            if differences <= 4:
+                print("COMPARE | %s | %s | stored %d, range %d, only stored %s, only range %s" % (
+                    name, day, len(stored), len(ranged), sorted(stored - ranged)[:3], sorted(ranged - stored)[:3]))
+    print("COMPARE | %s | %s to %s | stored %d records, range %d records on %d dates, %d dates differ" % (
+        name, first, last, sum(len(month.records(d)) for d in month.days if first <= d <= last), sum(len(v) for v in found.values()), len(found), differences))
 
 
 def main():
-    reader = Reader(delay=1.0, timeout=40, retries=0)
-    for government, gazette, url in SITES:
+    reader = Reader(delay=2.0, timeout=150, retries=0)
+    for name, function, first, last in (("eu_official_journal", sources.eu_official_journal_range, "2025-03-01", "2025-03-31"),
+                                        ("eu_official_journal", sources.eu_official_journal_range, "2005-03-01", "2005-03-31"),
+                                        ("eu_official_journal", sources.eu_official_journal_range, "2003-10-01", "2003-10-31"),
+                                        ("eu_official_journal", sources.eu_official_journal_range, "1975-06-01", "1975-06-30"),
+                                        ("ch_fedlex", sources.ch_fedlex_range, "2025-03-01", "2025-03-31"),
+                                        ("ch_fedlex", sources.ch_fedlex_range, "1960-03-01", "1960-03-31")):
+        started = time.time()
+        try:
+            found = function(reader, first, last)
+            print("RANGE | %s | %s | %d requests, %.0f seconds, %d records on %d dates" % (
+                name, first[:7], len(reader.log), time.time() - started, sum(len(v) for v in found.values()), len(found)))
+            if first >= "2004-05":
+                compare(name, found, first, last)
+        except Exception as error:
+            print("RANGE | %s | %s | failed after %.0f seconds | %s: %s" % (name, first[:7], time.time() - started, type(error).__name__, str(error)[:260]))
+        reader.log = []
+
+    for label, url in (("ar infoleg data set", "https://datos.jus.gob.ar/api/3/action/package_show?id=base-de-datos-legislativos-infoleg"),
+                       ("ar infoleg search", "https://datos.jus.gob.ar/api/3/action/package_search?q=infoleg&rows=5"),
+                       ("fr jorf folder", "https://echanges.dila.gouv.fr/OPENDATA/JORF/")):
         try:
             status, body = reader.get(url)
-            outcome = "answered" if status == 200 and b"Request Rejected" not in body[:400] else "did not answer"
-            detail = "status %s, %d bytes" % (status, len(body))
         except Refused as refusal:
-            outcome, detail = "refused", str(refusal)
+            print("LOOK | %s | refused | %s" % (label, refusal))
+            continue
         except Exception as error:
-            outcome, detail = "not reached", str(error)[:140]
-        print("PROBE | %s | %s | %s | %s" % (government, gazette, outcome, detail))
+            print("LOOK | %s | failed | %s" % (label, str(error)[:200]))
+            continue
+        text = decode(body)
+        print("LOOK | %s | status %s, %d bytes" % (label, status, len(body)))
+        if label.startswith("ar") and status == 200:
+            try:
+                data = json.loads(text).get("result") or {}
+                packages = data.get("results") or [data]
+                for package in packages[:5]:
+                    print("LOOK |   data set %s | %s" % (package.get("name"), (package.get("title") or "")[:80]))
+                    for resource in (package.get("resources") or [])[:12]:
+                        print("LOOK |     %s | %s | %s | %s" % ((resource.get("name") or "")[:60], resource.get("format"), resource.get("size"), resource.get("url")))
+            except ValueError:
+                print("LOOK |   not JSON: " + " ".join(text.split())[:300])
+        elif status == 200:
+            for name, when, size in re.findall(r'href="((?!JORF_)[^"?/]+)"[^\n]*?(\d{2}-\w{3}-\d{4} \d{2}:\d{2})\s+([\d.]+[KMG]?)', text):
+                print("LOOK |   %s | %s | %s" % (name, when, size))
+            print("LOOK |   daily files: %d" % len(re.findall(r'href="JORF_\d{8}-\d+\.tar\.gz"', text)))
 
 
 if __name__ == "__main__":

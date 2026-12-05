@@ -209,6 +209,8 @@ class Reader:
                                  "retry_after": self.retry_after})
                 raise Busy("the site asked the collector to slow down (status 429%s)"
                            % (", and to come back after %s seconds" % self.retry_after if self.retry_after else ""))
+            if status >= 500:
+                self._slower(site, 6.0, 60.0)  # the service is in trouble, so it is asked half as often from now on
             if status >= 500 and attempt < self.retries:
                 problem = "status %d" % status
                 time.sleep(4 * (attempt + 1) if self.pause_when_busy else 0)
