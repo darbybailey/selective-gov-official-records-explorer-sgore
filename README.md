@@ -41,6 +41,7 @@ Each date in a manifest has one of these statuses:
 | `not available` | The service does not offer that date, for example because it is older than what the service keeps. |
 | `refused` | The site does not allow automated readers. Nothing was collected. |
 | `failed` | The attempt did not work. A failed date is tried again on later runs, three times in all. |
+| `postponed` | The site asked the collector to slow down. The date is tried again on the next run. |
 
 To read one file on a computer:
 

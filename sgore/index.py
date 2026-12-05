@@ -17,7 +17,7 @@ import sys
 from .core import FIELDS, sha256
 from .store import months_on_disk, read_records
 
-STATUSES = ("collected", "no items found", "not available", "refused", "failed")
+STATUSES = ("collected", "no items found", "not available", "refused", "failed", "postponed")
 
 
 def load(out):
@@ -41,7 +41,7 @@ def write_coverage(out, months):
     with open(os.path.join(out, "coverage.csv"), "w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(["source", "government", "gazette", "month", "dates_collected", "dates_without_an_issue", "dates_not_available",
-                         "dates_refused", "dates_failed", "records", "marked_records"])
+                         "dates_refused", "dates_failed", "dates_postponed", "records", "marked_records"])
         for row in months:
             writer.writerow([row["source"], row["government"], row["gazette"], row["month"]] + [row[status] for status in STATUSES]
                             + [row["items"], row["marked"]])

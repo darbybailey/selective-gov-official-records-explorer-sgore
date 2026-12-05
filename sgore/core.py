@@ -5,6 +5,7 @@ The reader follows three rules:
 2. It waits between requests to the same site and names itself in every request.
 3. It never tries another route when a site refuses it. The refusal is written down instead.
 4. Where a site's robots.txt asks for a longer wait between requests, it waits that long.
+5. When a site answers that the collector asks too often (status 429), it stands still and then asks that site half as often.
 """
 import codecs
 import gzip
@@ -78,8 +79,16 @@ class Refused(Exception):
     """The site does not allow automated reading of this address, or its robots.txt could not be read."""
 
 
+class Busy(Exception):
+    """The site asked the collector to slow down (status 429) and kept asking after the collector waited."""
+
+
 class NotAvailable(Exception):
     """The official service does not offer this date, for example because it is older than what the service keeps."""
+
+
+# Sites that asked the collector to slow down at the usual pace. The wait is in seconds between requests.
+SLOWER_SITES = {"www.boletinoficial.gob.ar": 5.0}
 
 
 class Reader:
@@ -90,7 +99,9 @@ class Reader:
         self.timeout = timeout
         self.retries = retries
         self.last = {}    # site -> time of the last request
-        self.waits = {}   # site -> seconds between requests, where the site's robots.txt asks for more than the usual wait
+        self.waits = dict(SLOWER_SITES)  # site -> seconds between requests, where a site needs more than the usual wait
+        self.pause_when_busy = 60.0      # seconds to stand still when a site answers with status 429
+        self.retry_after = ""            # what the last answer said about when to come back
         self.robots = {}  # site -> rules, or a sentence that says why the site is not read
         self.log = []     # one entry per request, kept for the manifest
         self.kept = {}    # address -> answer, for answers that one run may use again
@@ -105,11 +116,13 @@ class Reader:
         request = urllib.request.Request(url, headers=sent)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                status, body, packed = response.status, response.read(), response.headers.get("Content-Encoding") or ""
+                status, body, headers = response.status, response.read(), response.headers
         except urllib.error.HTTPError as error:
-            status, body, packed = error.code, error.read(), (error.headers.get("Content-Encoding") if error.headers else "") or ""
+            status, body, headers = error.code, error.read(), error.headers
         finally:
             self.last[site] = time.time()
+        packed = (headers.get("Content-Encoding") if headers else "") or ""
+        self.retry_after = (headers.get("Retry-After") if headers else "") or ""
         # Some sites compress an answer even when asked not to. A file that is itself a .gz archive is left as served.
         is_archive = urllib.parse.urlsplit(url).path.lower().endswith((".gz", ".tgz"))
         if body[:2] == b"\x1f\x8b" and ("gzip" in packed.lower() or not is_archive):
@@ -135,7 +148,7 @@ class Reader:
                     self.robots[site] = rules
                     asked = rules.crawl_delay(USER_AGENT)
                     if asked:  # the site asks robots to wait this many seconds between requests
-                        self.waits[parts.netloc] = min(max(self.delay, float(asked)), 30.0)
+                        self.waits[parts.netloc] = min(max(self.delay, self.waits.get(parts.netloc, 0), float(asked)), 30.0)
         rules = self.robots[site]
         if isinstance(rules, str):
             raise Refused(rules)
@@ -160,6 +173,16 @@ class Reader:
                 problem = "%s: %s" % (type(error).__name__, error)
                 time.sleep(4 * (attempt + 1))
                 continue
+            if status == 429:
+                # The site says the collector asks too often: stand still, then ask this site half as often.
+                site = urllib.parse.urlsplit(url).netloc
+                self.waits[site] = min(max(self.waits.get(site, self.delay) * 2, 6.0), 60.0)
+                if attempt < self.retries:
+                    asked = float(self.retry_after) if self.retry_after.isdigit() else self.pause_when_busy
+                    time.sleep(min(asked, 300.0) if self.pause_when_busy else 0)
+                    continue
+                self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()})
+                raise Busy("the site asked the collector to slow down (status 429)")
             if status >= 500 and attempt < self.retries:
                 problem = "status %d" % status
                 time.sleep(4 * (attempt + 1))

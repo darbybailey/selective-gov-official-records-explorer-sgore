@@ -72,7 +72,19 @@ class Robots(unittest.TestCase):
     def test_a_wait_that_the_site_asks_for_is_kept(self):
         reader = self.reader(200, "User-agent: *\nCrawl-delay: 7\n")
         reader.check("https://example.gov/open/1")
-        self.assertEqual(reader.waits, {"example.gov": 7.0})
+        self.assertEqual(reader.waits["example.gov"], 7.0)
+
+    def test_a_site_that_says_too_many_requests_is_asked_half_as_often(self):
+        reader = core.Reader(delay=0, retries=2)
+        reader.pause_when_busy = 0
+        answers = [(429, b"slow down"), (200, b"ok")]
+        reader._open = lambda url, headers=None: (200, b"") if url.endswith("/robots.txt") else answers.pop(0)
+        self.assertEqual(reader.get("https://example.gov/x"), (200, b"ok"))
+        self.assertEqual(reader.waits["example.gov"], 6.0)
+        reader._open = lambda url, headers=None: (429, b"slow down")
+        with self.assertRaises(core.Busy):
+            reader.get("https://example.gov/y")
+        self.assertEqual(reader.waits["example.gov"], 48.0)
 
     def test_missing_robots_file_sets_no_limit(self):
         self.assertEqual(self.reader(404, "").get("https://example.gov/x")[0], 200)
@@ -511,7 +523,13 @@ class Collecting(unittest.TestCase):
         def is_down(reader, day):
             raise IOError("no answer")
 
-        self.use(began_in_june=began_in_june, keeps_three_weeks=keeps_three_weeks, refuses=refuses, is_down=is_down)
+        def is_busy(reader, day):
+            raise core.Busy("the site asked the collector to slow down (status 429)")
+
+        self.use(began_in_june=began_in_june, keeps_three_weeks=keeps_three_weeks, refuses=refuses, is_down=is_down, is_busy=is_busy)
+        self.assertIn("asked the collector to slow down in 2026-11", collect.backfill("is_busy", self.out, FakeReader({}), "2000-01", "2026-11-20"))
+        self.assertEqual(list(self.manifest("is_busy", "2026-11")["days"].values())[0]["status"], "postponed")
+        self.assertFalse(store.Month(self.out, "is_busy", "2026-11").is_finished("2026-11-01"))
         reader = FakeReader({})
         self.assertIn("6 months in a row had no issue, ending with 2025-12", collect.backfill("began_in_june", self.out, reader, "2000-01", "2026-11-20"))
         self.assertEqual(collect.backfill("keeps_three_weeks", self.out, reader, "2000-01", "2026-11-20"),
@@ -533,7 +551,7 @@ class Collecting(unittest.TestCase):
         collect.main(["--dates", "2026-11-20,2026-11-21", "--out", self.out, "--delay", "0"])
         self.assertEqual(index.main(["--out", self.out, "--check"]), 0)
         with open(os.path.join(self.out, "coverage.csv"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read().splitlines()[1], "works,WORKS,Gazette of works,2026-11,2,0,0,0,0,2,2")
+            self.assertEqual(handle.read().splitlines()[1], "works,WORKS,Gazette of works,2026-11,2,0,0,0,0,0,2,2")
         with open(os.path.join(self.out, "SHA256SUMS"), encoding="utf-8") as handle:
             sums = handle.read().splitlines()
         path = os.path.join(self.out, "works", "2026", "11", "2026-11-20.jsonl.gz")

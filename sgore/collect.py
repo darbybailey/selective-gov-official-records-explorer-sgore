@@ -19,7 +19,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from .core import NotAvailable, Reader, Refused
+from .core import Busy, NotAvailable, Reader, Refused
 from .select import marks
 from .sources import SOURCES
 from .store import Month
@@ -90,6 +90,8 @@ def attempt(name, day, reader):
         outcome.update(status="refused", note=str(refusal))
     except NotAvailable as missing:
         outcome.update(status="not available", note=str(missing))
+    except Busy as busy:
+        outcome.update(status="postponed", note=str(busy))
     except Exception as error:  # one date that fails must not stop the others
         outcome.update(status="failed", note="%s: %s" % (type(error).__name__, error))
     outcome["requests"], reader.log = list(reader.log), []
@@ -130,6 +132,10 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
                     run_hook(hook, name)
                 return "the time for this run was used up in %s" % month
             box.record(day, attempt(name, day, reader))
+            if box.status(day) == "postponed":
+                if box.save():
+                    run_hook(hook, name)
+                return "the site asked the collector to slow down in %s, so this run stopped there" % month
             failures = failures + 1 if box.status(day) == "failed" else 0
             if failures >= FAILURES_IN_A_ROW_THAT_END_A_RUN:
                 break

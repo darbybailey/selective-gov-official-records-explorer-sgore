@@ -58,6 +58,8 @@ class Month:
         entry = self.days.get(day)
         if not entry:
             return False
+        if entry["status"] == "failed" and "status 429" in entry.get("note", ""):
+            return False  # the site asked the collector to slow down, which says nothing about the date
         return entry["status"] in FINISHED or (entry["status"] == "failed" and entry.get("attempts", 1) >= TRIES)
 
     def record(self, day, outcome):
