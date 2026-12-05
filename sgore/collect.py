@@ -28,7 +28,7 @@ DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MONTH = re.compile(r"^\d{4}-\d{2}$")
 DEFAULT_OLDEST = "2021-01"
 EMPTY_MONTHS_THAT_END_THE_WALK = 6
-FAILURES_IN_A_ROW_THAT_END_A_RUN = 15
+FAILURES_IN_A_ROW_THAT_END_A_RUN = 8
 
 
 def parse_days(text):

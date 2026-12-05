@@ -552,11 +552,14 @@ class Collecting(unittest.TestCase):
         self.assertEqual(self.manifest("keeps_three_weeks", "2026-11")["days"]["2026-11-07"]["status"], "not available")
         self.assertIn("refuses automated readers", collect.backfill("refuses", self.out, reader, "2000-01", "2026-11-20"))
         self.assertFalse(os.path.exists(os.path.join(self.out, "refuses", "2026", "10")))
-        self.assertIn("failed 15 times in a row", collect.backfill("is_down", self.out, reader, "2000-01", "2026-11-20"))
+        self.assertIn("failed 8 times in a row", collect.backfill("is_down", self.out, reader, "2000-01", "2026-11-20"))
         for _ in range(2):  # a failed date is tried three times in all, and then it counts as finished
             collect.backfill("is_down", self.out, reader, "2000-01", "2026-11-20")
         self.assertEqual(self.manifest("is_down", "2026-11")["days"]["2026-11-01"]["attempts"], 3)
         self.assertTrue(store.Month(self.out, "is_down", "2026-11").is_finished("2026-11-01"))
+        box = store.Month(self.out, "is_down", "2026-11")
+        box.days["2026-11-01"]["note"] = "OSError: could not read https://example.gov/x (TimeoutError: timed out)"
+        self.assertFalse(box.is_finished("2026-11-01"))  # a site that did not answer says nothing about the date
 
     def test_the_index_counts_the_collection_and_checks_every_hash(self):
         def works(reader, day):
