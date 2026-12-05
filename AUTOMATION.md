@@ -6,7 +6,7 @@ This file is for a person or an automation agent who keeps the collection going,
 
 1. **Official sources only.** A reader opens the gazette's own official service. It does not read news sites, law firm summaries, mirrors or archives run by anyone else.
 2. **Respect a refusal.** The reader in `sgore/core.py` reads each site's `robots.txt` and stops when the site does not allow an address. Do not remove that check. Do not change the name the collector gives itself to look like a browser. Do not use a proxy, a cache or a second address to get around a refusal. A refused site is written down as refused.
-3. **Read slowly.** Keep the wait between requests to one site at 1.5 seconds or more.
+3. **Read slowly.** Keep the wait between requests to one site at 1.5 seconds or more. When a site answers with status 429 or stops answering, the reader slows down by itself. Do not remove that. A site that needs a slower pace from the start goes into `SLOWER_SITES` in `sgore/core.py`.
 4. **Store the index, not the full text.** A record holds a title, identifiers, the issuing body and links.
 5. **Leave private persons out.** Do not collect insolvency notices, notices about the estates of people who have died, or other notices about private persons.
 6. **Never edit a file under `data/` by hand.** Only the collector writes there. A hand edit breaks the hashes.
@@ -77,6 +77,7 @@ python3 -m sgore.collect --sources <source> --dates <YYYY-MM-DD>
    - Raise `NotAvailable("...")` when the service does not offer the date at all.
    - Check that each item belongs to the date that was asked for. Several sites show another date when the date asked for has no issue.
    - Use `reader.get(url, reuse=True)` for an answer that does not depend on the date, such as a list of a whole year.
+   - When the service can answer for a whole range of dates in one question, also write a function that takes the first and the last date and returns the records of each date, and register it in `RANGES`. The walk back then asks once for a block of months and falls back to the reader for single dates when the range does not work.
 4. **Register it** at the end of `sgore/sources.py`, in `SOURCES`.
 5. **Add a check** in `tests/test_offline.py` with a small made-up answer in the shape of the real one. Run the checks.
 6. **Collect one date** and read the result:
@@ -112,7 +113,8 @@ What was found on December 4 and 5, 2026 from GitHub's machines:
 ### Sources that are read and can be improved
 
 - **France, older issues.** The daily files in the open data folder cover a few weeks. The folder also holds one large yearly file (its name starts with `Freemium_jorf_global`). A tool that reads that file once, and keeps only the table of contents of each issue, would add every older French issue.
-- **United Kingdom, The Gazette.** The reader pages through every notice of a date and keeps the codes 1100 to 2299. That is slow. The service takes `noticetypes=<code>` and returned only that code in a test. Asking for the wanted codes over a whole month would be much faster. Whether one request can take several codes was not tested.
+- **Ranges for more sources.** Luxembourg and The Gazette are asked for a whole range of dates in one question (`RANGES` at the end of `sgore/sources.py`). The query services of the European Union, Switzerland, Austria and Australia can be asked the same way, which would mean far fewer requests to them. A test of Switzerland's service for one month answered in four seconds.
+- **Argentina.** The site answers with status 429 after about forty requests in a few minutes. The reader asks it every fifteen seconds and stands still when the site says so. The request log in the manifest keeps what the site said about when to come back (`retry_after`), which shows the pace the site allows.
 - **Austria.** The reader uses the part of the service that starts in 2004 (`Applikation=BgblAuth`). Older issues are in other parts of the same service.
 - **European Union.** For dates before October 1, 2023 the series of each act (L or C) is not filled in.
 - **United States.** Only the Federal Register is read. The registers of the states and territories each need their own reader.

@@ -10,7 +10,7 @@ An official gazette is the journal in which a government publishes its new laws,
 
 - **Official sources only.** Each reader opens the gazette's own official service. It never reads news coverage or a copy on another site.
 - **A site's refusal is respected.** The collector reads a site's `robots.txt` first and does not open an address that the file does not allow. When a site refuses, the refusal is written into the manifest and no other route is tried.
-- **It reads slowly.** It waits between requests to the same site, waits longer where the site asks for that, and names itself in every request.
+- **It reads slowly.** It waits between requests to the same site, and it names itself in every request. Where a site asks for a longer wait, answers that the collector asks too often, or stops answering, the collector slows down for that site.
 - **It stores the index of an issue**, which is the list of items with their titles, identifiers and links. It does not store the full text of each item.
 
 ## How the collection is organized
@@ -105,6 +105,7 @@ The workflow **Collect official gazette indexes** gives each source its own job,
 
 - The walk back stops at the month named in `requests/backfill.txt`.
 - A source also stops by itself when its service says it has nothing older, or after six months in a row with no issue at all.
+- Luxembourg and The Gazette are asked for a whole range of dates in one question, which needs far fewer requests than asking date by date.
 - Once this workflow is on the main branch, GitHub starts it four times a day by itself. To stop that, delete the two `schedule` lines in `.github/workflows/collect.yml`.
 - It can also be started by hand: open the **Actions** tab, choose the workflow and press **Run workflow**.
 
