@@ -37,9 +37,15 @@ jobs:
     outputs:
       sources: ${{ steps.list.outputs.sources }}
     steps:
+      # Only the code is fetched here, not the collection, which is large.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
+          sparse-checkout: |
+            sgore
+            tests
+            tools
+            requests
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -64,10 +70,17 @@ jobs:
       group: gazettes-${{ github.ref }}-${{ matrix.source }}
       cancel-in-progress: false
     steps:
+      # Each job fetches the code and the folder of its own source, not the whole collection.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
+          sparse-checkout: |
+            sgore
+            tests
+            tools
+            requests
+            data/${{ matrix.source }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

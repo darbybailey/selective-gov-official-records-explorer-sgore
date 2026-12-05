@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from .core import Busy, NotAvailable, Reader, Refused, now
 from .select import marks
-from .sources import RANGES, SOURCES
+from .sources import COLLECT_AGAIN_BY_RANGE_FROM, RANGES, SOURCES
 from .store import Month
 
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -154,7 +154,9 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
     while month >= oldest:
         box = open_month(out, name, month)
         days = days_of(month, last_day)
-        todo = [day for day in days if not box.is_finished(day)]
+        todo = unfinished = [day for day in days if not box.is_finished(day)]
+        if name in RANGES and month >= COLLECT_AGAIN_BY_RANGE_FROM.get(name, "9999") and not box.manifest.get("range_requests"):
+            todo = list(days)  # this month was collected date by date, and the range may hold more
         worked = bool(todo)
         if name in RANGES and len(todo) > 3:
             if deadline and time.time() > deadline:
@@ -169,6 +171,7 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
                 return "the site asked the collector to slow down in %s, so this run stopped there" % month
             if block["by_day"] is None:
                 print("%s  %-22s the range %s to %s did not work (%s), so each date is asked for" % (month, name, first, last, block["note"][:200]), flush=True)
+                todo = unfinished
             else:
                 for day in todo:
                     records = block["by_day"].get(day, [])

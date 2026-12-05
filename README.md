@@ -105,7 +105,7 @@ The workflow **Collect official gazette indexes** gives each source its own job,
 
 - The walk back stops at the month named in `requests/backfill.txt`.
 - A source also stops by itself when its service says it has nothing older, or after six months in a row with no issue at all.
-- Luxembourg and The Gazette are asked for a whole range of dates in one question, which needs far fewer requests than asking date by date.
+- The European Union, Switzerland, Luxembourg and The Gazette are asked for a whole range of dates in one question, which needs far fewer requests than asking date by date.
 - Once this workflow is on the main branch, GitHub starts it four times a day by itself. To stop that, delete the two `schedule` lines in `.github/workflows/collect.yml`.
 - It can also be started by hand: open the **Actions** tab, choose the workflow and press **Run workflow**.
 

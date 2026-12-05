@@ -624,6 +624,37 @@ class Collecting(unittest.TestCase):
         self.assertEqual(collect.block_of("2025-02", 1, "2026-12-04"), ("2025-02-01", "2025-02-28"))
         self.assertEqual(collect.block_of("2025-12", 6, "2026-12-04"), ("2025-07-01", "2025-12-31"))
 
+    def test_a_month_collected_date_by_date_is_collected_once_more_where_the_range_finds_more(self):
+        def by_day(reader, day):
+            return [core.record(source="more", title="First act", issue_date=day)] if day == "2026-11-02" else []
+
+        def by_range(reader, first, last):
+            return {"2026-11-02": [core.record(source="more", title="First act", issue_date="2026-11-02"),
+                                   core.record(source="more", title="An act the date missed", issue_date="2026-11-02")],
+                    "2026-11-03": [core.record(source="more", title="Another act", issue_date="2026-11-03")]}
+
+        self.use(more=by_day)
+        collect.backfill("more", self.out, FakeReader({}), "2026-11", "2026-11-20")
+        self.assertEqual(self.manifest("more", "2026-11")["days"]["2026-11-02"]["items"], 1)
+        saved, saved_again = dict(collect.RANGES), dict(collect.COLLECT_AGAIN_BY_RANGE_FROM)
+        collect.RANGES["more"] = (by_range, 1)
+        collect.COLLECT_AGAIN_BY_RANGE_FROM["more"] = "2026-11"
+        try:
+            collect.backfill("more", self.out, FakeReader({}), "2026-11", "2026-11-20")
+            month = self.manifest("more", "2026-11")
+            self.assertEqual((month["days"]["2026-11-02"]["items"], month["days"]["2026-11-03"]["items"]), (2, 1))
+            self.assertEqual(len(month["range_requests"]), 1)
+            path = os.path.join(self.out, "more", "2026", "11", "manifest.json")
+            with open(path, "rb") as handle:
+                before = handle.read()
+            collect.backfill("more", self.out, FakeReader({}), "2026-11", "2026-11-20")  # it is done once, not on every run
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), before)
+        finally:
+            for target, values in ((collect.RANGES, saved), (collect.COLLECT_AGAIN_BY_RANGE_FROM, saved_again)):
+                target.clear()
+                target.update(values)
+
     def test_the_index_counts_the_collection_and_checks_every_hash(self):
         def works(reader, day):
             return [core.record(source="works", title="Steel tariff", region="Europe", issue_date=day)]

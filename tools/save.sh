@@ -17,7 +17,8 @@ if [ -z "${SAVE_NOW:-}" ] && [ -f "$MARK" ] && [ $((NOW - $(cat "$MARK"))) -lt 2
 fi
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git add data
+# A job for one source holds only that source's folder, so only that folder is added.
+git add "data${SGORE_SOURCE:+/$SGORE_SOURCE}" 2>/dev/null
 if ! git diff --cached --quiet; then
   git commit -q -m "${1:-Collect ${SGORE_SOURCE:-official gazette indexes} ($(date -u +%Y-%m-%dT%H:%MZ))}"
 fi

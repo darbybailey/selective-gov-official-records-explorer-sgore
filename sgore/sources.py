@@ -798,6 +798,11 @@ RANGES = {
     "uk_gazette": (uk_gazette_range, 1),
 }
 
+# Months that were collected date by date and are collected once more by range, because the range finds more.
+# For the European Union, the question for one date misses a few acts whose date is written in another form:
+# for March 2025 the range held 898 acts and the dates held 892.
+COLLECT_AGAIN_BY_RANGE_FROM = {"eu_official_journal": "2023-10"}
+
 # The order here is the order of the output.
 SOURCES = {
     "us_federal_register": (us_federal_register, "United States federal government", "Federal Register"),

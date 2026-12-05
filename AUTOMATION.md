@@ -113,12 +113,13 @@ What was found on December 4 and 5, 2026 from GitHub's machines:
 ### Sources that are read and can be improved
 
 - **France, older issues.** The daily files in the open data folder cover a few weeks. The folder also holds one large yearly file (its name starts with `Freemium_jorf_global`). A tool that reads that file once, and keeps only the table of contents of each issue, would add every older French issue.
-- **Ranges for more sources.** Luxembourg and The Gazette are asked for a whole range of dates in one question (`RANGES` at the end of `sgore/sources.py`). The query services of the European Union, Switzerland, Austria and Australia can be asked the same way, which would mean far fewer requests to them. A test of Switzerland's service for one month answered in four seconds.
+- **Ranges for more sources.** The European Union, Switzerland, Luxembourg and The Gazette are asked for a whole range of dates in one question (`RANGES` at the end of `sgore/sources.py`). Austria's and Australia's services can be asked the same way. Both are already finished back to their start, so this matters only for the daily collection.
+- **Argentina, older years.** The Ministry of Justice publishes a data set of national legislation named Infoleg on datos.jus.gob.ar. Its catalogue service is closed to automated readers by `robots.txt`. Whether the data files themselves may be fetched was not tested.
 - **Argentina.** The site answers with status 429 after about forty requests in a few minutes. The reader asks it every fifteen seconds and stands still when the site says so. The request log in the manifest keeps what the site said about when to come back (`retry_after`), which shows the pace the site allows.
 - **Austria.** The reader uses the part of the service that starts in 2004 (`Applikation=BgblAuth`). Older issues are in other parts of the same service.
 - **European Union.** For dates before October 1, 2023 the series of each act (L or C) is not filled in.
 - **United States.** Only the Federal Register is read. The registers of the states and territories each need their own reader.
-- **Checkout size.** Every job downloads the whole repository. When the repository grows large, give each job only its own source folder (the `sparse-checkout` setting of `actions/checkout`).
+- **Repository size.** On December 5, 2026 the repository was about 730 megabytes. GitHub advises keeping a repository under 1 gigabyte and strongly advises staying under 5. Each collecting job fetches only the code and its own source folder. The `index` job fetches everything.
 
 ### Sources that refuse, and what that means
 
