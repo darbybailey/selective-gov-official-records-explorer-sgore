@@ -1,0 +1,125 @@
+name: Collect official gazette indexes
+
+# Each source gets its own job, and the jobs run at the same time. A job first collects the last
+# three days again, then walks back month by month, newest first, until its time is used up or
+# nothing is left. Every date that is finished is skipped, so each run carries on where the last
+# one stopped.
+#
+# A run starts in three ways:
+# 1. Four times a day by itself, once this file is on the main branch.
+# 2. In the Actions tab: choose this workflow and press "Run workflow".
+# 3. On a branch whose name starts with claude/: change requests/run.txt or requests/backfill.txt.
+
+on:
+  schedule:
+    - cron: "23 5,11,17,23 * * *"
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Source names separated by commas (leave blank for all)"
+        required: false
+      minutes:
+        description: "Minutes each source may work (leave blank for 320)"
+        required: false
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "requests/backfill.txt"
+      - "requests/run.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sources: ${{ steps.list.outputs.sources }}
+    steps:
+      # Only the code is fetched here, not the collection, which is large.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          sparse-checkout: |
+            sgore
+            tests
+            tools
+            requests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the checks that need no internet
+        run: python -m unittest discover -s tests
+      - name: List the sources
+        id: list
+        env:
+          WANTED: ${{ github.event.inputs.sources }}
+        run: python -m sgore.collect --sources "$WANTED" --list-sources >> "$GITHUB_OUTPUT"
+
+  collect:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ${{ fromJson(needs.plan.outputs.sources) }}
+    # One job at a time for each source. A newer run waits for the older one and then carries on.
+    concurrency:
+      group: gazettes-${{ github.ref }}-${{ matrix.source }}
+      cancel-in-progress: false
+    steps:
+      # Each job fetches the code and the folder of its own source, not the whole collection.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          sparse-checkout: |
+            sgore
+            tests
+            tools
+            requests
+            data/${{ matrix.source }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect
+        env:
+          BRANCH: ${{ github.ref_name }}
+          MINUTES: ${{ github.event.inputs.minutes }}
+        run: |
+          python -m sgore.collect --sources "${{ matrix.source }}" --recent 3 --backfill \
+            --plan requests/backfill.txt --minutes "${MINUTES:-320}" --after-each-month "bash tools/save.sh"
+      - name: Save what was collected
+        if: always()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SGORE_SOURCE: ${{ matrix.source }}
+          SAVE_NOW: "1"
+        run: bash tools/save.sh
+
+  index:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: gazettes-${{ github.ref }}-index
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the coverage table and the hash list, and check every hash
+        run: python -m sgore.index --check
+      - name: Save them
+        if: always()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SAVE_NOW: "1"
+        run: bash tools/save.sh "Update the coverage table and the hash list"

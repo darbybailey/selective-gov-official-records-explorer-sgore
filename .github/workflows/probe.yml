@@ -1,0 +1,27 @@
+name: Probe official services
+
+# Prints whether each official gazette site on the list in tools/probe.py lets the collector in.
+# It writes nothing to the repository. Read the result in the log of the run.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "tools/probe.py"
+      - ".github/workflows/probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe
+        run: python tools/probe.py
