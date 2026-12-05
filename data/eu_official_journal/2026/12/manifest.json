@@ -1,5 +1,24 @@
 {
  "days": {
+  "2026-12-01": {
+   "collected_at": "2026-12-05T00:11:53Z",
+   "collector_version": "0.3.0",
+   "content_sha256": "92e23ca929c0c3b967be05dca85ab865d9b38cb5ee190c659677b5e395e90fbf",
+   "file": "2026-12-01.jsonl.gz",
+   "file_sha256": "8d2bf1ee859f9895936eee99eddf89957e153a4b66927d89d9953979ab0e7eee",
+   "items": 34,
+   "marked": 1,
+   "requests": [
+    {
+     "bytes": 32103,
+     "fetched_at": "2026-12-05T00:11:53Z",
+     "sha256": "dfea7f863e18984eff1714c1f6869e6aa8686629c686a7ef0ffbbae640beb74a",
+     "status": 200,
+     "url": "https://publications.europa.eu/webapi/rdf/sparql?query=PREFIX+cdm%3A+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fontology%2Fcdm%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fcelex+%3Feli+%3Fcollection+%3Ftitle+%3Fworktitle+WHERE+%7B%0A++%3Fwork+cdm%3Aofficial-journal-act_date_publication+%222026-12-01%22%5E%5Exsd%3Adate+.%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_id_celex+%3Fcelex+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_eli+%3Feli+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aofficial-journal-act_part_of_collection_document+%3Fcollection+%7D%0A++OPTIONAL+%7B+%3Fexpression+cdm%3Aexpression_belongs_to_work+%3Fwork+%3B%0A+++++++++++++cdm%3Aexpression_uses_language+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fresource%2Fauthority%2Flanguage%2FENG%3E+%3B%0A+++++++++++++cdm%3Aexpression_title+%3Ftitle+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Awork_title+%3Fworktitle+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
+   "status": "collected"
+  },
   "2026-12-02": {
    "collected_at": "2026-12-05T00:11:47Z",
    "collector_version": "0.3.0",
