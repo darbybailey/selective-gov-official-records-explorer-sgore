@@ -86,6 +86,21 @@ class Robots(unittest.TestCase):
             reader.get("https://example.gov/y")
         self.assertEqual(reader.waits["example.gov"], 48.0)
 
+    def test_a_site_that_stops_answering_is_asked_half_as_often(self):
+        reader = core.Reader(delay=0, retries=1)
+        reader.pause_when_busy = 0
+
+        def no_answer(url, headers=None):
+            if url.endswith("/robots.txt"):
+                return 200, b""
+            raise TimeoutError("timed out")
+
+        reader._open = no_answer
+        with self.assertRaises(IOError):
+            reader.get("https://example.gov/x")
+        self.assertEqual(reader.waits["example.gov"], 12.0)
+        self.assertEqual(reader.log[-1]["status"], None)
+
     def test_missing_robots_file_sets_no_limit(self):
         self.assertEqual(self.reader(404, "").get("https://example.gov/x")[0], 200)
 

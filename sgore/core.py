@@ -88,7 +88,7 @@ class NotAvailable(Exception):
 
 
 # Sites that asked the collector to slow down at the usual pace. The wait is in seconds between requests.
-SLOWER_SITES = {"www.boletinoficial.gob.ar": 5.0}
+SLOWER_SITES = {"www.boletinoficial.gob.ar": 5.0, "data.legilux.public.lu": 5.0}
 
 
 class Reader:
@@ -170,8 +170,11 @@ class Reader:
             try:
                 status, body = self._open(url, headers)
             except Exception as error:
+                # The site did not answer. Ask it half as often from now on, in case it is turning the collector away.
                 problem = "%s: %s" % (type(error).__name__, error)
-                time.sleep(4 * (attempt + 1))
+                site = urllib.parse.urlsplit(url).netloc
+                self.waits[site] = min(max(self.waits.get(site, self.delay) * 2, 6.0), 60.0)
+                time.sleep(4 * (attempt + 1) if self.pause_when_busy else 0)
                 continue
             if status == 429:
                 # The site says the collector asks too often: stand still, then ask this site half as often.
