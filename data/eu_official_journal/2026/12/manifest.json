@@ -83,18 +83,26 @@
    "status": "collected"
   },
   "2026-12-09": {
-   "collected_at": "2026-12-12T01:16:47Z",
-   "collector_version": "0.4.0",
-   "content_sha256": "54748bd2022ee30c0a065dd123928bd60953d7af1c8a671cf7063684f37c6997",
+   "collected_at": "2026-12-12T01:22:32Z",
+   "collector_version": "0.4.1",
+   "content_sha256": "87984b7aec1e9253ff103056947963987172d188faf6e537ea4e7db24c3465c5",
    "file": "2026-12-09.jsonl.gz",
-   "file_sha256": "3c6b878bc76bed5d56e52a324cb1e6722e6569f6c0d894ac7d84ee377b8706b8",
-   "items": 29,
+   "file_sha256": "43a7154699827939e146c9327206271e7a92afed01c1b784f522e41a9e0990d5",
+   "items": 15,
    "marked": 1,
-   "requests": [],
+   "requests": [
+    {
+     "bytes": 14020,
+     "fetched_at": "2026-12-12T01:22:32Z",
+     "sha256": "c67a41a5be0168989a476013919b967bde9a849c67c784f5aabf8588f4a92eeb",
+     "status": 200,
+     "url": "https://publications.europa.eu/webapi/rdf/sparql?query=PREFIX+cdm%3A+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fontology%2Fcdm%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fcelex+%3Feli+%3Fcollection+%3Ftitle+%3Fworktitle+WHERE+%7B%0A++%3Fwork+cdm%3Aofficial-journal-act_date_publication+%222026-12-09%22%5E%5Exsd%3Adate+.%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_id_celex+%3Fcelex+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aresource_legal_eli+%3Feli+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Aofficial-journal-act_part_of_collection_document+%3Fcollection+%7D%0A++OPTIONAL+%7B+%3Fexpression+cdm%3Aexpression_belongs_to_work+%3Fwork+%3B%0A+++++++++++++cdm%3Aexpression_uses_language+%3Chttp%3A%2F%2Fpublications.europa.eu%2Fresource%2Fauthority%2Flanguage%2FENG%3E+%3B%0A+++++++++++++cdm%3Aexpression_title+%3Ftitle+%7D%0A++OPTIONAL+%7B+%3Fwork+cdm%3Awork_title+%3Fworktitle+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ],
    "status": "collected"
   },
   "2026-12-10": {
-   "asked_again_with": "0.4.0",
+   "asked_again_with": "0.4.1",
    "collected_at": "2026-12-12T00:37:15Z",
    "collector_version": "0.3.0",
    "content_sha256": "032505d78d0428a769e2879f040ea4e9f9fd05b017b5ebfa9a076d3d77d2a543",
@@ -114,7 +122,7 @@
    "status": "collected"
   },
   "2026-12-11": {
-   "asked_again_with": "0.4.0",
+   "asked_again_with": "0.4.1",
    "collected_at": "2026-12-12T00:37:17Z",
    "collector_version": "0.3.0",
    "content_sha256": "2422e3c4164860df0ecedeb0c6f36bec41c18ddc6c8a6bdbb1adf65a6e08c1c3",
