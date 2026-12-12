@@ -18,7 +18,7 @@ import urllib.request
 import urllib.robotparser
 from datetime import datetime, timezone
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HOME = "https://github.com/darbybailey/selective-gov-official-records-explorer-sgore"
 USER_AGENT = "sgore/%s (+%s)" % (VERSION, HOME)
 
@@ -33,6 +33,11 @@ def sha256(data):
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def version_number(text):
+    """A version such as 0.4.0 as numbers that can be compared: (0, 4, 0)."""
+    return tuple(int(part) for part in str(text or "0").split(".") if part.isdigit())
 
 
 def clean(value):
@@ -111,15 +116,18 @@ class Reader:
         self.robots = {}  # site -> rules, or a sentence that says why the site is not read
         self.log = []     # one entry per request, kept for the manifest
         self.kept = {}    # address -> answer, for answers that one run may use again
+        self.memo = {}    # what a source reader wants to remember during one run, such as where a date sits in a long list
 
-    def _open(self, url, headers=None):
+    def _open(self, url, headers=None, form=None):
         site = urllib.parse.urlsplit(url).netloc
         wait = self.waits.get(site, self.delay) - (time.time() - self.last.get(site, 0))
         if wait > 0:
             time.sleep(wait)
         sent = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
         sent.update(headers or {})
-        request = urllib.request.Request(url, headers=sent)
+        # A search form is filled in and sent the way the site's own page sends it.
+        filled_in = urllib.parse.urlencode(form).encode("utf-8") if form else None
+        request = urllib.request.Request(url, data=filled_in, headers=sent)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 status, body, headers = response.status, response.read(), response.headers
@@ -175,13 +183,14 @@ class Reader:
             self.waits[site] = max(self.usual.get(site, self.delay), self.waits[site] * 0.85)
             self.streak[site] = 0
 
-    def get(self, url, headers=None, reuse=False):
+    def get(self, url, headers=None, reuse=False, form=None):
         """Return (status, body) for an address, after checking robots.txt. Every request is logged.
 
         With reuse, an answer that this run already has is used again and not asked for a second time.
+        With form, the fields of a search form are sent to the address, as the site's own search page does.
         """
         self.check(url)
-        if reuse and url in self.kept:
+        if reuse and not form and url in self.kept:
             status, body, entry = self.kept[url]
             self.log.append(dict(entry, reused=True))
             return status, body
@@ -189,7 +198,7 @@ class Reader:
         problem, attempt, turned_away = "", 0, 0
         while attempt <= self.retries:
             try:
-                status, body = self._open(url, headers)
+                status, body = self._open(url, headers, form)
             except Exception as error:
                 # The site did not answer. Ask it half as often from now on, in case it is turning the collector away.
                 problem = "%s: %s" % (type(error).__name__, error)
@@ -217,12 +226,45 @@ class Reader:
                 attempt += 1
                 continue
             entry = {"url": url, "status": status, "bytes": len(body), "sha256": sha256(body), "fetched_at": now()}
+            if form:
+                entry["form"] = dict(form)
             self.log.append(entry)
             self._settle(site)
-            if reuse and status == 200:
+            if reuse and not form and status == 200:
                 self.kept[url] = (status, body, entry)
                 while len(self.kept) > 6:  # a long run keeps only the few answers it is still using
                     del self.kept[next(iter(self.kept))]
             return status, body
         self.log.append({"url": url, "status": None, "error": problem, "fetched_at": now()})
         raise IOError("could not read %s (%s)" % (url, problem))
+
+    def download(self, url, path):
+        """Save a large file to disk without holding it in memory, after checking robots.txt.
+
+        Returns the log entry of the request, which holds the size of the file and its SHA-256 hash.
+        """
+        self.check(url)
+        site = urllib.parse.urlsplit(url).netloc
+        wait = self.waits.get(site, self.delay) - (time.time() - self.last.get(site, 0))
+        if wait > 0:
+            time.sleep(wait)
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+        digest, size = hashlib.sha256(), 0
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response, open(path, "wb") as handle:
+                status = response.status
+                while True:
+                    part = response.read(1 << 20)
+                    if not part:
+                        break
+                    handle.write(part)
+                    digest.update(part)
+                    size += len(part)
+        except urllib.error.HTTPError as error:
+            self.log.append({"url": url, "status": error.code, "fetched_at": now()})
+            raise IOError("the service answered with status %d" % error.code)
+        finally:
+            self.last[site] = time.time()
+        entry = {"url": url, "status": status, "bytes": size, "sha256": digest.hexdigest(), "fetched_at": now()}
+        self.log.append(entry)
+        return entry
