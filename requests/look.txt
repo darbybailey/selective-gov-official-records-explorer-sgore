@@ -1,10 +1,40 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, fourteenth look: which form of the request makes Russia's portal count a month by date of publication.
-# The date-by-date collection found 372 acts of federal bodies published in November 2026.
+# December 12, 2026, fifteenth look: statutes of Sweden older than 1821, and which further official sites offer a list by date.
 
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=2 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=1&DocumentDateSearchType=0&JdRegSearchType=0&NumberSearchType=0 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&DocumentDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&SortedBy=6&SortDestination=1&PublishDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateSearchType=1&PublishDateFrom=30.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+https://data.riksdagen.se/dokumentlista/?doktyp=sfs&from=1600-01-01&tom=1821-12-31&sort=datum&sortorder=asc&utformat=json&sz=200&p=1 | head=0 | find="@traffar":"\d+" | distinct="datum":"\d{4}
+
+# Sites built on the same platform as Kenya Law. Who runs each one, and does it list the government gazette by year?
+https://tanzlii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://ulii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://zambialii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://namiblii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://malawilii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://seylii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://sierralii.gov.sl/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://ghalii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://zimlii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://lesotholii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://eswatinilii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://nigerialii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+https://rwandalii.org/gazettes/2025 | head=0 | count=/officialGazette/ | find=(?i)judiciary[^<]{0,140};;/akn/[a-z-]+/officialGazette/[^"]{0,80}
+
+# Israel: the Knesset's data service. Which list holds the laws as published in the official gazette, with the date?
+https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_Law?$format=json&$top=2&$orderby=PublicationDate%20desc | head=900 | keys=1 | accept=application/json
+https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw?$format=json&$top=2&$orderby=PublicationDate%20desc | head=700 | keys=1 | accept=application/json
+
+# Lithuania: the register of legal acts as open data.
+https://get.data.gov.lt/datasets/gov/lrsk/teises_aktai/Dokumentas?limit(2) | head=1200 | keys=1 | accept=application/json
+
+# Hungary: the list of the issues of a month.
+https://magyarkozlony.hu/?year=2026&month=11 | head=0 | find=datePublished[^>]{0,120};;href="[^"]*(?:dokumentumok|download|letoltes)[^"]*"[^>]*>[^<]{0,80} | count=datePublished
+
+# Further gazettes: does the first page answer, and what does it link to?
+https://dv.parliament.bg/DVWeb/broeveList.faces | head=300 | links=(?i)broi|showMaterial|idObj
+https://www.gacetaoficial.gob.pa/ | head=300 | links=(?i)gaceta|pdf
+https://www.registroficial.gob.ec/ | head=300 | links=(?i)registro|edicion|suplemento
+https://www.gacetaoficial.gob.cu/es/gacetas-oficiales | head=300 | links=(?i)gaceta-oficial-no
+https://ratchakitcha.soc.go.th/ | head=300 | links=(?i)pdf|search|documents
+https://adilet.zan.kz/eng/index/docs | head=300 | links=(?i)/docs/
+https://www.gacetaoficialdebolivia.gob.bo/ | head=300 | links=(?i)edicion|normas|gaceta
+https://www.lovdata.no/register/lovtidend | head=200
+https://www.legislation.govt.nz/subscribe/ | head=300 | links=(?i)atom|feed|rss
