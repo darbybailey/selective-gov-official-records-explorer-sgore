@@ -1,7 +1,10 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, thirteenth look: the dates of the acts that Russia's portal gives for a month in its part for federal bodies.
+# December 12, 2026, fourteenth look: which form of the request makes Russia's portal count a month by date of publication.
+# The date-by-date collection found 372 acts of federal bodies published in November 2026.
 
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1 | head=0 | find=\{"eoNumber":"0001202612110007".{0,1100};;\{"eoNumber":"000120261130.{0,900} | distinct="jdRegDate":"2026-1[0-2]|"jdRegDate":null;;"documentDate":"2026-\d\d
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PublishDateSearchType=0&PageSize=200&Index=1 | head=0 | count="eoNumber" | distinct="publishDateShort":"2026-\d\d
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateSearchType=3&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1 | head=0 | count="eoNumber" | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
-http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PeriodType=period&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1 | head=0 | count="eoNumber" | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=2 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&PublishDateSearchType=1&DocumentDateSearchType=0&JdRegSearchType=0&NumberSearchType=0 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&DocumentDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1&SortedBy=6&SortDestination=1&PublishDateSearchType=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
+http://publication.pravo.gov.ru/api/Documents?block=federal_authorities&PublishDateSearchType=1&PublishDateFrom=30.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=1 | head=0 | distinct="publishDateShort":"2026-\d\d | find="itemsTotalCount":\d+
