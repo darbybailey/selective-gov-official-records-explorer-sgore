@@ -19,6 +19,7 @@ Each line of the file is one address, with options after it, separated by " | ":
     links=REGEX  print up to 30 links whose address matches the pattern, with their text
     keys=1       read the answer as JSON and print its shape: the names inside it, two levels deep
     accept=TYPE  ask for this kind of answer
+    form=A=1&B=2 fill in a search form with these fields and send it to the address
 
 Lines that start with # are notes.
 """
@@ -49,7 +50,8 @@ def look(reader, line):
     url, options = parts[0], dict(part.split("=", 1) for part in parts[1:] if "=" in part)
     print("LOOK ==== %s" % url)
     try:
-        status, body = reader.get(url, {"Accept": options["accept"]} if options.get("accept") else None)
+        form = dict(pair.split("=", 1) for pair in options["form"].split("&") if "=" in pair) if options.get("form") else None
+        status, body = reader.get(url, {"Accept": options["accept"]} if options.get("accept") else None, form=form)
     except Refused as refusal:
         print("LOOK refused: %s" % refusal)
         return

@@ -1,14 +1,9 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, fifth look: the form of the lists of Croatia, Vietnam, Latvia and Peru.
+# December 12, 2026, sixth look: Peru's search form, and whether Croatia's list can be asked for by year.
 
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F01%2F2026%2000%3A00%3A00 | head=200 | count=<article;;Fecha: 01/12/2026;;Fecha:
-https://narodne-novine.nn.hr/search.aspx?upit=&naslovi=da&sortiraj=1&kategorija=1&rpp=200&qtype=3&pretraga=da&datumod=01.12.2026&datumdo=05.12.2026 | head=0 | find=clanci/sluzbeni/2026.{0,700};;(?i)str=\d+.{0,80} | count=clanci/sluzbeni/
-https://congbao.chinhphu.vn/cong-bao.htm | head=0 | links=/cong-bao/cong-bao-so | find=(?i)[?&/]page[=/-]?\d+.{0,100};;trang-\d+.{0,100}
-https://congbao.chinhphu.vn/cong-bao/cong-bao-so-639-ngay-12-12-2026-47668.htm | head=0 | links=/van-ban/ | count=/van-ban/ | find=href="/van-ban/[^"]*".{0,700}
-https://new.kenyalaw.org/gazettes/2026 | head=0 | count=/akn/ke/officialGazette/2026;;[?&]page=\d+ | find=[?&]page=\d+.{0,80}
-https://www.vestnesis.lv/laidiens/2026/01/05/nr/1 | head=0 | find=href="https://www\.vestnesis\.lv/op/2026/1\.4".{0,900};;href="https://www\.vestnesis\.lv/op/2026/1\.DA".{0,300}
-https://www.recht.bund.de/eli/bund/bgbl-1/2023/9999 | head=200
-https://www.recht.bund.de/eli/bund/bgbl-2/2024/300 | head=0 | find=<h1 id="introH">.{0,400}
-https://www.gazzettaufficiale.it/ricercaArchivioCompleto/serie_generale/1946 | head=0 | count=caricaDettaglio
-https://www.gazzettaufficiale.it/ricercaArchivioCompleto/serie_generale/1900 | head=150 | count=caricaDettaglio
-https://www.gazzettaufficiale.it/gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=1950-01-02&numeroGazzetta=1 | head=0 | count=class="risultato" | find=class="risultato".{0,500}
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/12/2026&cdhasta=01/12/2026 | head=200 | count=<article;;Fecha: 01/12/2026;;Fecha: | find=Fecha: [^<]*
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=15/06/2015&cdhasta=15/06/2015 | head=200 | count=<article;;Fecha: 15/06/2015;;Fecha:
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/11/2026&cdhasta=30/11/2026 | head=0 | count=<article;;Fecha: | find=dynapagin.{0,400};;(?i)pagina.{0,200}
+https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&godina=2015&rpp=200&str=0&qtype=3&pretraga=da | head=0 | count=searchListItem | find=official-number-and-date">[^<]*
+https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&rpp=200&str=99&qtype=3&pretraga=da | head=0 | count=searchListItem | find=official-number-and-date">[^<]*
+https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=2&rpp=200&str=0&qtype=3&pretraga=da | head=0 | count=searchListItem;;clanci/medunarodni | find=official-number-and-date">[^<]*
