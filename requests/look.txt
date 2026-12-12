@@ -1,36 +1,25 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, sixteenth look: who runs each site that lists a government gazette, and the form of the request for five further services.
+# December 12, 2026, seventeenth look: who runs four further sites that list a government gazette, and details for Israel, Hungary, Ecuador and Bolivia.
 
-https://data.riksdagen.se/dokumentlista/?doktyp=sfs&from=1600-01-01&tom=1821-12-31&sort=datum&sortorder=asc&utformat=json&sz=200&p=1 | head=0 | find="@traffar":\s*"\d+" | distinct="datum":\s*"\d{4}
+https://sierralii.gov.sl/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
+https://rwandalii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
+https://malawilii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
+https://lesotholii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
+https://namiblii.org/gazettes/1990 | head=0 | count=/akn/na/officialGazette/ | find=/akn/na/officialGazette/[^"]{0,80}
+https://tanzlii.org/gazettes/1962 | head=0 | count=/akn/tz/officialGazette/ | find=/akn/tz/officialGazette/[^"]{0,80}
 
-# Who runs the site, in its own words, and which years does it list?
-https://tanzlii.org/gazettes/ | head=0 | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://ulii.org/gazettes/ | head=0 | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://zambialii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://namiblii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://malawilii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://lesotholii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://rwandalii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://zimlii.org/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
-https://sierralii.gov.sl/gazettes/ | head=0 | find=<h5>About[^<]*</h5>\s*<p>.{0,420} | distinct=href="[^"]*/gazettes/(?:19|20)\d\d
+# Israel: does the Knesset's page for one law answer, and what does the data service answer for one law?
+https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawPrimary.aspx?t=lawlaws&st=lawlaws&lawitemid=2239473 | head=300 | find=<title>[^<]*</title>
+https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw(2239473)?$format=json | head=900 | accept=application/json
 
-# Israel: the list of the laws of the state with the date of publication, asked for a range of dates.
-https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw?$format=json&$filter=PublicationDate%20ge%20datetime'2026-01-01T00:00:00'%20and%20PublicationDate%20le%20datetime'2026-12-31T23:59:59'&$orderby=PublicationDate&$inlinecount=allpages | head=1500 | accept=application/json | find="odata.count":\s*"?\d+;;"odata.nextLink":\s*"[^"]+" | count="IsraelLawID"
-https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw?$format=json&$inlinecount=allpages&$top=1&$orderby=PublicationDate | head=900 | accept=application/json | find="odata.count":\s*"?\d+
-https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_Law?$format=json&$top=1&$orderby=PublicationDate%20desc | head=2600 | accept=application/json
+# Hungary: a month written with one digit, and an old year.
+https://magyarkozlony.hu/?query=%2A&year=2026&month=3&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
+https://magyarkozlony.hu/?query=%2A&year=1995&month=6&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
+https://magyarkozlony.hu/?query=%2A&year=2008&month=6&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
 
-# Hungary: how the list of a month goes to its next page.
-https://magyarkozlony.hu/?year=2026&month=11 | head=0 | find=href="[^"]*page=\d+[^"]*";;<li[^>]*class="[^"]*(?:active|next)[^"]*"[^>]*>.{0,200} | distinct=itemprop="name">[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű ]+
-https://magyarkozlony.hu/?year=2026&month=11&page=2 | head=0 | count=datePublished | find=itemprop="name">[^<]{0,80}
+# Ecuador: how the list of issues is built, and how it reaches older issues.
+https://www.registroficial.gob.ec/245427-2/ | head=0 | find=<p class='txt_fecha_post_imagen'>\s*\d+ P[^<]*</p>\s*<a href='[^']*'[^>]*>.{0,200};;class='[^']*folder[^']*'[^>]*>.{0,260} | count=card__item_post_imagen | links=(?i)anio|year|mes|folder|categoria|\?
 
-# Panama: the fields of the search form, and whether a page exists for one issue.
-https://www.gacetaoficial.gob.pa/busqueda-avanzada | head=0 | find=<form[^>]*>;;<(?:input|select)[^>]*name="[^"]+"[^>]*>
-https://www.gacetaoficial.gob.pa/archivos-gacetas | head=0 | find=<form[^>]*>;;<(?:input|select)[^>]*name="[^"]+"[^>]*> | links=(?i)archivos-gacetas|storage/gacetas
-
-# Ecuador: does the site's own data service list the issues by date?
-https://www.registroficial.gob.ec/wp-json/wp/v2/posts?per_page=3&_fields=id,date,link,title,type | head=900 | accept=application/json
-https://www.registroficial.gob.ec/245427-2/ | head=0 | links=(?i)registro-oficial-no|suplemento|\.pdf | find=<h[1-4][^>]*>[^<]{0,120}
-
-# Bolivia: the list of norms by date and the list of published issues.
-https://www.gacetaoficialdebolivia.gob.bo/normas/listadofec | head=0 | find=<form[^>]*>;;<(?:input|select)[^>]*name="[^"]+"[^>]*> | links=(?i)/normas/(?:buscar|verGratis|descargar)|/edicions/
-https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13 | head=0 | links=(?i)/edicions/(?:view|ver|descargar)|/normas/ | find=(?i)\d{1,2}\s+de\s+[a-z]+\s+de\s+20\d\d.{0,120}
+# Bolivia: the page of one issue.
+https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2141NEC | head=0 | find=(?i)fecha[^<]{0,80}<[^>]*>[^<]{0,80};;\d{4}-\d{2}-\d{2};;\d{1,2}/\d{1,2}/20\d\d | links=(?i)/normas/verGratis
+https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13 | head=0 | find=Edición: 2141NEC.{0,700} | links=(?i)page:|/buscarEspeciales/13/
