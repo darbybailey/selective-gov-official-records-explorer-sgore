@@ -1,25 +1,9 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, seventeenth look: who runs four further sites that list a government gazette, and details for Israel, Hungary, Ecuador and Bolivia.
+# December 12, 2026, eighteenth look: Bolivia's list of issues and the page of one issue, and whether Panama's search answers a plain question.
 
-https://sierralii.gov.sl/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
-https://rwandalii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
-https://malawilii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
-https://lesotholii.org/about/ | head=0 | find=(?i)(?:judiciary|ministry|government of|attorney|parliament|operated|hosted|managed|project of)[^<]{0,260}
-https://namiblii.org/gazettes/1990 | head=0 | count=/akn/na/officialGazette/ | find=/akn/na/officialGazette/[^"]{0,80}
-https://tanzlii.org/gazettes/1962 | head=0 | count=/akn/tz/officialGazette/ | find=/akn/tz/officialGazette/[^"]{0,80}
+https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13 | head=0 | find=Edici&oacute;n: 2140NEC.{0,900};;Edición: 2140NEC.{0,900};;2140NEC</a>.{0,900} | count=/edicions/view/ | distinct=\d{4}-\d{2}-\d{2}
+https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13/page:300 | head=0 | count=/edicions/view/ | distinct=\d{4}-\d{2}-\d{2} | find=page:\d+"[^>]*>[^<]*<
+https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2140NEC | head=0 | find=Fecha de Publicaci[^<]{0,40};;<h6><b>[^<]{0,120}</b></h6>.{0,700} | count=<h6><b>
+https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2130NEC | head=0 | find=Fecha de Publicaci[^<]{0,40};;<h6><b>[^<]{0,120}</b></h6>.{0,500} | count=<h6><b>
 
-# Israel: does the Knesset's page for one law answer, and what does the data service answer for one law?
-https://main.knesset.gov.il/Activity/Legislation/Laws/Pages/LawPrimary.aspx?t=lawlaws&st=lawlaws&lawitemid=2239473 | head=300 | find=<title>[^<]*</title>
-https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw(2239473)?$format=json | head=900 | accept=application/json
-
-# Hungary: a month written with one digit, and an old year.
-https://magyarkozlony.hu/?query=%2A&year=2026&month=3&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
-https://magyarkozlony.hu/?query=%2A&year=1995&month=6&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
-https://magyarkozlony.hu/?query=%2A&year=2008&month=6&page=1 | head=0 | count=datePublished | distinct=datePublished" content="\d{4}-\d\d
-
-# Ecuador: how the list of issues is built, and how it reaches older issues.
-https://www.registroficial.gob.ec/245427-2/ | head=0 | find=<p class='txt_fecha_post_imagen'>\s*\d+ P[^<]*</p>\s*<a href='[^']*'[^>]*>.{0,200};;class='[^']*folder[^']*'[^>]*>.{0,260} | count=card__item_post_imagen | links=(?i)anio|year|mes|folder|categoria|\?
-
-# Bolivia: the page of one issue.
-https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2141NEC | head=0 | find=(?i)fecha[^<]{0,80}<[^>]*>[^<]{0,80};;\d{4}-\d{2}-\d{2};;\d{1,2}/\d{1,2}/20\d\d | links=(?i)/normas/verGratis
-https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13 | head=0 | find=Edición: 2141NEC.{0,700} | links=(?i)page:|/buscarEspeciales/13/
+https://www.gacetaoficial.gob.pa/buscar?fecha_inicio=2026-12-10&fecha_fin=2026-12-10 | head=300 | links=storage/gacetas
