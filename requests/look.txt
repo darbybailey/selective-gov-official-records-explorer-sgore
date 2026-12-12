@@ -1,20 +1,14 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, fourth look: Peru's search form, one Latvian issue, and lists for Singapore, Brazil and others.
+# December 12, 2026, fifth look: the form of the lists of Croatia, Vietnam, Latvia and Peru.
 
-https://diariooficial.elperuano.pe/Normas | head=0 | find=<form[^>]*>;;\$\.(?:ajax|get|post)\(.{0,400};;url ?: ?['"][^'"]+
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12/01/2026 00:00:00 | head=300 | count=<article;;Fecha: 01/12/2026
-https://www.vestnesis.lv/laidiens/2026/01/05/nr/1 | head=0 | links=/op/|/ta/id | count=/op/2026;;/ta/id
-https://www.irishstatutebook.ie/eli/2026/si/1/made/en/html | head=0 | find=<meta[^>]*eli:[^>]*> | count=eli:date
-http://publication.pravo.gov.ru/api/PublicBlocks/ | head=0 | find="menuName":"[^"]*","code":"[a-z_0-9]+"
-http://publication.pravo.gov.ru/api/Documents?block=government&PublishDateFrom=01.11.2026&PublishDateTo=30.11.2026&PageSize=200&Index=2 | head=0 | find="itemsTotalCount":\d+,"itemsPerPage":\d+,"currentPage":\d+,"pagesTotalCount":\d+ | count="eoNumber"
-https://www.riigiteataja.ee/public-api/v3/api-docs | head=1500
-https://www.riigiteataja.ee/public-api/api/v1/akt/130062026009 | head=600
-https://sso.agc.gov.sg/Browse/SL-Supp/Published/2026 | head=0 | links=SL-Supp | find=<tr.{0,700} | count=<tr
-https://sso.agc.gov.sg/Browse/Acts-Supp/Published/2026 | head=0 | links=Acts-Supp | count=<tr
-https://legis.senado.leg.br/dadosabertos/legislacao/lista?ano=2026&tipo=LEI | accept=application/json | keys=1 | head=1500
-https://legis.senado.leg.br/dadosabertos/legislacao/lista?data=20261201 | accept=application/json | head=800
-https://www4.planalto.gov.br/legislacao/portal-legis/legislacao-1/leis-ordinarias/2026-leis-ordinarias | head=0 | find=<tr.{0,600} | count=<tr
-https://congbao.chinhphu.vn/ | head=300 | links=.
-https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2026/ | head=300 | links=ZZ/2026
-https://narodne-novine.nn.hr/search.aspx?upit=&naslovi=da&sortiraj=1&kategorija=1&rpp=10&qtype=3&pretraga=da&datumod=01.12.2026&datumdo=05.12.2026 | head=0 | links=clanci|eli/sluzbeni | count=clanci/sluzbeni
-https://magyarkozlony.hu/?year=2025&month=6 | head=0 | count=itemprop="datePublished" | find=itemprop="datePublished" content="[^"]*"
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F01%2F2026%2000%3A00%3A00 | head=200 | count=<article;;Fecha: 01/12/2026;;Fecha:
+https://narodne-novine.nn.hr/search.aspx?upit=&naslovi=da&sortiraj=1&kategorija=1&rpp=200&qtype=3&pretraga=da&datumod=01.12.2026&datumdo=05.12.2026 | head=0 | find=clanci/sluzbeni/2026.{0,700};;(?i)str=\d+.{0,80} | count=clanci/sluzbeni/
+https://congbao.chinhphu.vn/cong-bao.htm | head=0 | links=/cong-bao/cong-bao-so | find=(?i)[?&/]page[=/-]?\d+.{0,100};;trang-\d+.{0,100}
+https://congbao.chinhphu.vn/cong-bao/cong-bao-so-639-ngay-12-12-2026-47668.htm | head=0 | links=/van-ban/ | count=/van-ban/ | find=href="/van-ban/[^"]*".{0,700}
+https://new.kenyalaw.org/gazettes/2026 | head=0 | count=/akn/ke/officialGazette/2026;;[?&]page=\d+ | find=[?&]page=\d+.{0,80}
+https://www.vestnesis.lv/laidiens/2026/01/05/nr/1 | head=0 | find=href="https://www\.vestnesis\.lv/op/2026/1\.4".{0,900};;href="https://www\.vestnesis\.lv/op/2026/1\.DA".{0,300}
+https://www.recht.bund.de/eli/bund/bgbl-1/2023/9999 | head=200
+https://www.recht.bund.de/eli/bund/bgbl-2/2024/300 | head=0 | find=<h1 id="introH">.{0,400}
+https://www.gazzettaufficiale.it/ricercaArchivioCompleto/serie_generale/1946 | head=0 | count=caricaDettaglio
+https://www.gazzettaufficiale.it/ricercaArchivioCompleto/serie_generale/1900 | head=150 | count=caricaDettaglio
+https://www.gazzettaufficiale.it/gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=1950-01-02&numeroGazzetta=1 | head=0 | count=class="risultato" | find=class="risultato".{0,500}
