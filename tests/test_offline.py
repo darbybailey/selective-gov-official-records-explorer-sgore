@@ -661,13 +661,16 @@ class MoreSources(unittest.TestCase):
 
         def search(url, form):
             if form["cddesde"] == "01/12/2026":
-                return 200, article % ("2582737-3", "01/12/2026", "") + article % ("2582879-1", "02/12/2026", ' <strong class="extraordinaria"> Edici&#243;n Extraordinaria </strong>')
+                return 200, (article % ("2582737-3", "01/12/2026", "")
+                             + article % ("2582879-1", "02/12/2026", ' <strong class="extraordinaria"> Edici&#243;n Extraordinaria </strong>')
+                             + article.replace('edicionesoficiales_articulos"', 'edicionesoficiales_articulos_dig"') % ("2582900-1", "02/12/2026", ""))
             return 200, article % ("2590000-1", "11/12/2026", "")  # the newest issue, which the site sends when it does not understand the form
 
         reader = FakeReader({"https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=": search})
         found = sources.pe_peruano_range(reader, "2026-12-01", "2026-12-31")
         self.assertEqual(reader.forms, [{"cddesde": "01/12/2026", "cdhasta": "31/12/2026"}])
         first, second = found["2026-12-01"][0], found["2026-12-02"][0]
+        self.assertEqual([rec["native_id"] for rec in found["2026-12-02"]], ["NL/2582879-1", "NL/2582900-1"])  # an article with a second class name is a norm too
         self.assertEqual((first["native_id"], first["issuing_body"], first["type"], first["title"]),
                          ("NL/2582737-3", "COMERCIO EXTERIOR Y TURISMO", "DECRETO SUPREMO", "DECRETO SUPREMO N° 013-2026-MINCETUR"))
         self.assertEqual(sources.pe_peruano_range(FakeReader({"https://diariooficial.elperuano.pe/Normas/Filtro": (200, article.replace(

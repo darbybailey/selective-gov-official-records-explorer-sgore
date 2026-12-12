@@ -1395,7 +1395,8 @@ def hr_narodne_novine(reader, day):
 
 # ---------------------------------------------------------------- Peru: Diario Oficial El Peruano, Normas Legales
 
-PE_ARTICLE = re.compile(r'<article class="edicionesoficiales_articulos">(.*?)</article>', re.DOTALL)
+# The answer holds one article for each norm. A few articles carry a second class name, and they are norms too.
+PE_ARTICLE = re.compile(r'<article class="edicionesoficiales_articulos[^"]*">(.*?)</article>', re.DOTALL)
 
 
 def pe_peruano_range(reader, first, last):
@@ -1476,8 +1477,8 @@ BULK = {
 # Dates that an older version of a reader finished wrongly, and that are asked for once more: source -> (last date, version).
 # Mexico's reader before version 0.4.0 could not read the index of issues older than 1999 and wrote "no items found".
 # Kenya's reader of version 0.4.0 could not read the addresses of the issues of 2022 to 2024 and of 2003 and wrote "no items found".
-# Peru's reader of version 0.4.0 wrote the whole title as the kind of a norm that carries no number.
-ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0"), "ke_gazette": ("2026-12-11", "0.4.1"), "pe_peruano": ("2026-12-11", "0.4.1")}
+# Peru's reader before version 0.4.2 left out about one norm in fourteen, those whose article carries a second class name.
+ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0"), "ke_gazette": ("2026-12-11", "0.4.1"), "pe_peruano": ("2026-12-12", "0.4.2")}
 
 # Some services list an act days or weeks after its date. A date of such a source is asked for again on every run
 # until this many days have passed, so that acts listed late are not missed.
