@@ -1,9 +1,8 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, sixth look: Peru's search form, and whether Croatia's list can be asked for by year.
+# December 12, 2026, seventh look: what Peru's form answers for a date without an issue and for old dates.
 
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/12/2026&cdhasta=01/12/2026 | head=200 | count=<article;;Fecha: 01/12/2026;;Fecha: | find=Fecha: [^<]*
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=15/06/2015&cdhasta=15/06/2015 | head=200 | count=<article;;Fecha: 15/06/2015;;Fecha:
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/11/2026&cdhasta=30/11/2026 | head=0 | count=<article;;Fecha: | find=dynapagin.{0,400};;(?i)pagina.{0,200}
-https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&godina=2015&rpp=200&str=0&qtype=3&pretraga=da | head=0 | count=searchListItem | find=official-number-and-date">[^<]*
-https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&rpp=200&str=99&qtype=3&pretraga=da | head=0 | count=searchListItem | find=official-number-and-date">[^<]*
-https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=2&rpp=200&str=0&qtype=3&pretraga=da | head=0 | count=searchListItem;;clanci/medunarodni | find=official-number-and-date">[^<]*
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=13/12/2026&cdhasta=13/12/2026 | head=300 | count=<article;;Fecha:
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=15/06/2005&cdhasta=15/06/2005 | head=200 | count=<article;;Fecha: 15/06/2005;;Fecha:
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=15/06/1995&cdhasta=15/06/1995 | head=200 | count=<article;;Fecha: 15/06/1995;;Fecha:
+https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&godina=2015&rpp=200&str=0&qtype=3&pretraga=da | head=0 | find=page-number.{0,160}
+https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija=1&godina=1991&rpp=200&str=0&qtype=3&pretraga=da | head=0 | count=searchListItem | find=official-number-and-date">[^<]*
