@@ -724,22 +724,28 @@ class MoreSources(unittest.TestCase):
                     '<STRUCTURE_TXT><TM><TITRE_TM>Décrets, arrêtés, circulaires</TITRE_TM><TM><TITRE_TM>Ministère de l\'économie</TITRE_TM>'
                     '<LIEN_TXT idtxt="%s" titretxt="Arrêté relatif aux semi-conducteurs"/></TM></TM></STRUCTURE_TXT></JO>' % (day, day, text))
 
-        archive = tar_of({
-            "jorf/global/conteneur/JORFCONT000000000001.xml": issue("1990-01-02", "JORFTEXT000000000011"),
-            "jorf/global/conteneur/JORFCONT000000000002.xml": issue("1990-01-04", "JORFTEXT000000000012"),
-            "jorf/global/conteneur/JORFCONT000000000003.xml": issue("1991-06-15", "JORFTEXT000000000013"),
-            "jorf/global/texte/version/JORFTEXT000000000011.xml": "<TEXTE_VERSION><META><NATURE>ARRETE</NATURE></META></TEXTE_VERSION>",
-            "jorf/global/article/JORFARTI000000000099.xml": "<ARTICLE/>"})
+        files = {"jorf/global/conteneur/JORFCONT000000000001.xml": issue("1869-01-01", "JORFTEXT000000000011"),
+                 "jorf/global/conteneur/JORFCONT000000000002.xml": issue("1989-07-14", "JORFTEXT000000000012"),
+                 "jorf/global/texte/version/JORFTEXT000000000011.xml": "<TEXTE_VERSION><META><NATURE>ARRETE</NATURE></META></TEXTE_VERSION>",
+                 "jorf/global/article/JORFARTI000000000099.xml": "<ARTICLE/>"}
+        for number, day in enumerate(["1990-01-%02d" % date for date in range(2, 5)] + ["1991-01-%02d" % date for date in range(2, 6)] + ["1992-03-01"]):
+            files["jorf/global/conteneur/JORFCONT0000000001%02d.xml" % number] = issue(day, "JORFTEXT0000000001%02d" % number)
         folder = '<a href="Freemium_jorf_global_20261108-140000.tar.gz">x</a> <a href="JORF_20261108-210452.tar.gz">y</a>'
-        reader = FakeReader({sources.JORF_FOLDER + "Freemium": (200, archive), sources.JORF_FOLDER: (200, folder)})
-        self.assertIsNone(sources.fr_jorf_large_file(reader, {"Freemium_jorf_global_20250713-140000.tar.gz"}))  # the large file is taken in once
-        what, parts = sources.fr_jorf_large_file(reader, set())
-        parts = list(parts)
-        self.assertEqual(what, "Freemium_jorf_global_20261108-140000.tar.gz")
-        self.assertEqual([(first, last, sorted(by_day)) for first, last, by_day in parts],
-                         [("1990-01-02", "1990-12-31", ["1990-01-02", "1990-01-04"]), ("1991-01-01", "1991-06-15", ["1991-06-15"])])
-        rec = parts[0][2]["1990-01-02"][0]
-        self.assertEqual((rec["type"], rec["issuing_body"], rec["issue"]), ("ARRETE", "Ministère de l'économie", "JORF du 1990-01-02"))
+        reader = FakeReader({sources.JORF_FOLDER + "Freemium": (200, tar_of(files)), sources.JORF_FOLDER: (200, folder)})
+        saved = sources.JORF_DATES_OF_A_FULL_YEAR
+        sources.JORF_DATES_OF_A_FULL_YEAR = 3   # in this made-up file, a year with issues on three dates or more counts as held in full
+        try:
+            what, parts = sources.fr_jorf_large_file(reader, {"Freemium_jorf_global_20261108-140000.tar.gz"})  # an earlier reading is done again
+            parts = list(parts)
+        finally:
+            sources.JORF_DATES_OF_A_FULL_YEAR = saved
+        self.assertEqual(what, "Freemium_jorf_global_20261108-140000.tar.gz, read as full years and single older issues")
+        self.assertIsNone(sources.fr_jorf_large_file(reader, {what}))  # the large file is taken in once
+        self.assertEqual([(first, last, len(by_day), full) for first, last, by_day, full in parts],
+                         [("1869-01-01", "1869-12-31", 1, False), ("1989-01-01", "1989-12-31", 1, False), ("1990-01-01", "1990-12-31", 3, True),
+                          ("1991-01-01", "1991-12-31", 4, True), ("1992-01-01", "1992-03-01", 1, True)])
+        rec = parts[0][2]["1869-01-01"][0]
+        self.assertEqual((rec["type"], rec["issuing_body"], rec["issue"]), ("ARRETE", "Ministère de l'économie", "JORF du 1869-01-01"))
 
 
 class Marks(unittest.TestCase):
@@ -1073,7 +1079,8 @@ class Collecting(unittest.TestCase):
             if "everything.tar.gz" in done:
                 return None
             reader.log.append({"url": "https://example.gov/everything.tar.gz", "status": 200, "bytes": 5, "sha256": "x", "fetched_at": "t"})
-            return "everything.tar.gz", iter([("2025-12-30", "2025-12-31", {"2025-12-30": [core.record(source="filed", title="Steel", issue_date="2025-12-30")]}),
+            return "everything.tar.gz", iter([("2025-11-29", "2025-11-30", {"2025-11-30": [core.record(source="filed", title="An older issue", issue_date="2025-11-30")]}, False),
+                                              ("2025-12-30", "2025-12-31", {"2025-12-30": [core.record(source="filed", title="Steel", issue_date="2025-12-30")]}),
                                               ("2026-01-01", "2026-01-03", {"2026-01-02": [core.record(source="filed", title="A", issue_date="2026-01-02"),
                                                                                            core.record(source="filed", title="B", issue_date="2026-01-02")]})])
 
@@ -1101,10 +1108,13 @@ class Collecting(unittest.TestCase):
                          (2, [{"taken_in_from": "everything.tar.gz", "described_in": "bulk.json"}]))
         self.assertEqual(self.manifest("filed", "2025-12")["days"]["2025-12-30"]["marked"], 1)
         self.assertEqual(sorted(self.manifest("filed", "2025-12")["days"]), ["2025-12-30", "2025-12-31"])
+        # Where the file holds only some issues of a time, a date without an issue in the file is not available.
+        self.assertEqual({day: entry["status"] for day, entry in self.manifest("filed", "2025-11")["days"].items()},
+                         {"2025-11-29": "not available", "2025-11-30": "collected"})
         with open(os.path.join(self.out, "filed", "bulk.json"), encoding="utf-8") as handle:
             taken, = json.load(handle)
         self.assertEqual((taken["what"], taken["first"], taken["last"], taken["dates_with_an_issue"], taken["records"]),
-                         ("everything.tar.gz", "2025-12-30", "2026-01-03", 2, 3))
+                         ("everything.tar.gz", "2025-11-29", "2026-01-03", 3, 4))
         self.assertEqual(taken["requests"][0]["url"], "https://example.gov/everything.tar.gz")
         self.assertEqual(index.check(index.load(self.out))[2], [])
 

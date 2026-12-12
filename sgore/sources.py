@@ -515,14 +515,20 @@ def jorf_records(archive, day):
 JORF_FOLDER = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
 
 
+# The large file holds nearly every issue of recent decades and a few issues of older times. A year counts as
+# held in full when the file has issues on this many dates of it or more. The Journal officiel appears about 300 times a year.
+JORF_DATES_OF_A_FULL_YEAR = 200
+JORF_READING = ", read as full years and single older issues"
+
+
 def fr_jorf_large_file(reader, done):
-    """The folder holds one large file with every issue since 1990, and daily files after it. The large file is taken in once."""
+    """The folder holds one large file with the older issues, and daily files after it. The large file is taken in once."""
     status, body = reader.get(JORF_FOLDER, reuse=True)
     _answered(status)
     names = sorted(set(re.findall(r'href="(Freemium_jorf_global_\d{8}-\d+\.tar\.gz)"', decode(body))))
-    if not names or done:
+    if not names or any(what.endswith(JORF_READING) for what in done):
         return None
-    return names[-1], _jorf_large_file_parts(reader, JORF_FOLDER + names[-1])
+    return names[-1] + JORF_READING, _jorf_large_file_parts(reader, JORF_FOLDER + names[-1])
 
 
 def _jorf_large_file_parts(reader, address):
@@ -537,10 +543,18 @@ def _jorf_large_file_parts(reader, address):
         if A_DATE.match(issue[0]) and "1800-01-01" <= issue[0] <= today:
             by_year.setdefault(issue[0][:4], []).append(issue)
     days = sorted(issue[0] for year in by_year.values() for issue in year)
+    # The years that the file holds in full are the unbroken run of full years that ends with the newest year.
+    # (The newest year is cut off at the date of the file, so it is not counted.)
+    full_from = days[-1][:4]
+    for year in sorted(by_year, reverse=True)[1:]:
+        if len({issue[0] for issue in by_year[year]}) < JORF_DATES_OF_A_FULL_YEAR or int(year) != int(full_from) - 1:
+            break
+        full_from = year
     for year in sorted(by_year):
         in_year = sorted(by_year[year], key=lambda issue: (issue[0], issue[1]))
-        yield (max(year + "-01-01", days[0]), min(year + "-12-31", days[-1]),
-               {day: _jorf_day(day, in_year, texts) for day in sorted({issue[0] for issue in in_year})})
+        by_day = {day: _jorf_day(day, in_year, texts) for day in sorted({issue[0] for issue in in_year})}
+        # For an older year with a few issues only, the dates without an issue in the file are not available.
+        yield max(year + "-01-01", days[0]), min(year + "-12-31", days[-1]), by_day, year >= full_from
 
 
 def fr_jorf(reader, day):
