@@ -14,6 +14,8 @@ Each line of the file is one address, with options after it, separated by " | ":
 
     head=N       print the first N characters of the answer (default 400; 0 prints none)
     find=REGEX   print up to 12 places where the pattern matches, with the text around each
+    count=REGEX  print how many times the pattern matches
+                 (find and count take several patterns, separated by ;;)
     links=REGEX  print up to 30 links whose address matches the pattern, with their text
     keys=1       read the answer as JSON and print its shape: the names inside it, two levels deep
     accept=TYPE  ask for this kind of answer
@@ -64,8 +66,10 @@ def look(reader, line):
             print("LOOK shape: %s" % shape(json.loads(text.lstrip(chr(0xFEFF))))[:3000])
         except ValueError as error:
             print("LOOK the answer is not JSON (%s)" % error)
-    if options.get("find"):
-        for number, match in enumerate(re.finditer(options["find"], text, re.DOTALL)):
+    for pattern in [one for one in options.get("count", "").split(";;") if one]:
+        print("LOOK count %d: %s" % (len(re.findall(pattern, text, re.DOTALL)), pattern))
+    for pattern in [one for one in options.get("find", "").split(";;") if one]:
+        for number, match in enumerate(re.finditer(pattern, text, re.DOTALL)):
             if number >= 12:
                 break
             print("LOOK find %d: %s" % (number + 1, clean(text[max(0, match.start() - 80):match.end() + 220])))
