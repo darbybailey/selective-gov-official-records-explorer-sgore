@@ -493,7 +493,7 @@ class MoreSources(unittest.TestCase):
         self.assertEqual((first["issuing_body"], first["type"], first["section"]),
                          ("Президент Российской Федерации", "Указ", "President of the Russian Federation"))
         self.assertEqual(first["official_link"], "http://publication.pravo.gov.ru/document/0001202612010003")
-        self.assertTrue(any("PublishDateFrom=01.12.2026&PublishDateTo=31.12.2026" in entry["url"] for entry in reader.log))
+        self.assertTrue(any("PublishDateFrom=01.12.2026&PublishDateTo=31.12.2026&DocumentDateSearchType=1" in entry["url"] for entry in reader.log))
         # The portal answers with its newest acts when it does not understand a range. Those must not be filed under other dates.
         newest = FakeReader({site + "Documents": (200, json.dumps({"items": [document("1", "2026-12-11", "x")], "pagesTotalCount": 1}))})
         with self.assertRaises(IOError):

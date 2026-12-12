@@ -1012,7 +1012,10 @@ def _ru_names(reader, list_name):
 def ru_pravo_range(reader, first, last):
     """Every date from first to last: {date: records}."""
     bodies, kinds = _ru_names(reader, "SignatoryAuthorities"), _ru_names(reader, "DocumentTypes")
-    asked = "PublishDateFrom=%s.%s.%s&PublishDateTo=%s.%s.%s" % (first[8:], first[5:7], first[:4], last[8:], last[5:7], last[:4])
+    # Without DocumentDateSearchType=1 the portal also narrows a whole month by the date on which an act was signed:
+    # for the federal bodies in November 2026 it then gave 160 acts, and with it the 372 that were published in that month.
+    asked = "PublishDateFrom=%s.%s.%s&PublishDateTo=%s.%s.%s&DocumentDateSearchType=1" % (
+        first[8:], first[5:7], first[:4], last[8:], last[5:7], last[:4])
     by_day, seen = {}, set()
     for code, part in RU_PARTS:
         page, pages = 1, 1
