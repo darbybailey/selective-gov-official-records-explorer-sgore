@@ -91,14 +91,14 @@
    "status": "no items found"
   },
   "2026-12-06": {
-   "asked_again_with": "0.4.0",
+   "asked_again_with": "0.4.4",
    "collected_at": "2026-12-12T00:37:28Z",
    "collector_version": "0.3.0",
    "requests": [],
    "status": "no items found"
   },
   "2026-12-07": {
-   "asked_again_with": "0.4.0",
+   "asked_again_with": "0.4.4",
    "collected_at": "2026-12-12T00:37:28Z",
    "collector_version": "0.3.0",
    "content_sha256": "6b9b9a86a5e05e6dc3d8e00fdc145fa11a1b1a0cf2803abc008099ceabe0965d",
@@ -110,7 +110,7 @@
    "status": "collected"
   },
   "2026-12-08": {
-   "asked_again_with": "0.4.0",
+   "asked_again_with": "0.4.4",
    "collected_at": "2026-12-12T00:37:28Z",
    "collector_version": "0.3.0",
    "content_sha256": "4e8c0f4ffa367f093afcd39d8ebeed6433206dc5c4b21950491406d7e09d3e2e",
@@ -208,6 +208,20 @@
     {
      "bytes": 86424,
      "fetched_at": "2026-12-12T01:16:44Z",
+     "sha256": "49d7ca1af573cfee33a899c14698b95d7b0c1f9f57025d971f033f3ca50035f2",
+     "status": 200,
+     "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Fdate+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.%0A++FILTER%28%3Fdate+%3E%3D+%222026-12-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%222026-12-11%22%5E%5Exsd%3Adate%29%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
+    }
+   ]
+  },
+  {
+   "collected_at": "2026-12-12T02:43:59Z",
+   "first": "2026-12-01",
+   "last": "2026-12-11",
+   "requests": [
+    {
+     "bytes": 86424,
+     "fetched_at": "2026-12-12T02:44:02Z",
      "sha256": "49d7ca1af573cfee33a899c14698b95d7b0c1f9f57025d971f033f3ca50035f2",
      "status": 200,
      "url": "https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+DISTINCT+%3Fact+%3Fdate+%3Flang+%3Ftitle+WHERE+%7B%0A++%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.%0A++FILTER%28%3Fdate+%3E%3D+%222026-12-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%222026-12-11%22%5E%5Exsd%3Adate%29%0A++OPTIONAL+%7B+%3Fact+jolux%3AisRealizedBy+%3Fe+.+%3Fe+jolux%3Atitle+%3Ftitle+%3B+jolux%3Alanguage+%3Flang+%7D%0A%7D+LIMIT+10000&format=text%2Fcsv"
