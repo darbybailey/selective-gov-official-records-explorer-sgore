@@ -1285,7 +1285,9 @@ def za_gov_documents(reader, day):
 # ---------------------------------------------------------------- Kenya: Kenya Gazette
 
 KE_SITE = "https://new.kenyalaw.org"
-KE_ISSUE = re.compile(r'href="(/akn/ke/officialGazette/(\d{4}-\d{2}-\d{2})/[^"/]+/[^"]*)"[^>]*>(.*?)</a>', re.DOTALL)
+# The address of an issue holds its date. For some years the address has one more part before the date,
+# such as /akn/ke/officialGazette/gazette/2023-12-29/271/eng@2023-12-29.
+KE_ISSUE = re.compile(r'href="(/akn/ke/officialGazette/(?:[A-Za-z][A-Za-z-]*/)?(\d{4}-\d{2}-\d{2})/[^"/]+/[^"]*)"[^>]*>(.*?)</a>', re.DOTALL)
 
 
 def ke_gazette(reader, day):
@@ -1421,10 +1423,16 @@ def pe_peruano_range(reader, first, last):
         sector = re.search(r"<h4>(.*?)</h4>", article, re.DOTALL)
         paragraphs = [_plain(text) for text in re.findall(r"<p>(.*?)</p>", article, re.DOTALL)]
         title = _plain(link.group(2))
+        # The kind of norm is the words in capital letters at the start, such as RESOLUCIÓN MINISTERIAL, before its number.
+        kind = []
+        for word in title.split():
+            if not word.isupper() or re.match(r"^N[°º.]", word):
+                break
+            kind.append(word)
         by_day.setdefault(day, []).append(record(
             source="pe_peruano", government="Peru", region=SOUTH_AMERICA, gazette="Diario Oficial El Peruano, Normas Legales",
             issue_date=day, issue="Edición extraordinaria" if "extraordinaria" in article.split("</h5>", 1)[-1].split("</p>", 1)[0].lower() else "",
-            issuing_body=_plain(sector.group(1)) if sector else "", type=re.split(r"\s+N\s*[°º]", title)[0], native_id=identifier,
+            issuing_body=_plain(sector.group(1)) if sector else "", type=" ".join(kind), native_id=identifier,
             title=title, summary=next((text for text in paragraphs if text and not text.startswith("Fecha:")), ""),
             official_link=html.unescape(link.group(1))))
     if other_dates and not by_day:
@@ -1467,7 +1475,9 @@ BULK = {
 
 # Dates that an older version of a reader finished wrongly, and that are asked for once more: source -> (last date, version).
 # Mexico's reader before version 0.4.0 could not read the index of issues older than 1999 and wrote "no items found".
-ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0")}
+# Kenya's reader of version 0.4.0 could not read the addresses of the issues of 2022 to 2024 and of 2003 and wrote "no items found".
+# Peru's reader of version 0.4.0 wrote the whole title as the kind of a norm that carries no number.
+ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0"), "ke_gazette": ("2026-12-11", "0.4.1"), "pe_peruano": ("2026-12-11", "0.4.1")}
 
 # Some services list an act days or weeks after its date. A date of such a source is asked for again on every run
 # until this many days have passed, so that acts listed late are not missed.
@@ -1477,7 +1487,8 @@ DAYS_TO_SETTLE = {"eu_official_journal": 14, "ch_fedlex": 7, "lu_legilux": 7, "c
 # How many months in a row without an issue end the walk back, where the usual number does not fit a source.
 # Poland's journals did not appear from 1940 to 1943, and one list answers for a whole year, so Poland looks across that gap.
 # The European Union's journal and the notice feed of The Gazette have a known first date, so they stop after the usual six.
-EMPTY_MONTHS_THAT_END_THE_WALK_FOR = {"pl_journals": 72, "ke_gazette": 36, "it_gazzetta": 12, "pe_peruano": 12, "hr_narodne_novine": 24,
+# Kenya Law's lists have gaps of several years, and one list answers for a whole year, so Kenya looks across twenty years.
+EMPTY_MONTHS_THAT_END_THE_WALK_FOR = {"pl_journals": 72, "ke_gazette": 240, "it_gazzetta": 12, "pe_peruano": 12, "hr_narodne_novine": 24,
                                       "eu_official_journal": 6, "uk_gazette": 6}
 
 # The order here is the order of the output.

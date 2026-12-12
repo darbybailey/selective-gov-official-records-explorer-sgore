@@ -605,7 +605,11 @@ class MoreSources(unittest.TestCase):
         page = ('<a href="/gazettes/2025">2025</a><a href="/akn/ke/officialGazette/2026-12-01/216/eng@2026-12-01">Kenya Gazette Vol. CXXVIII-No. 216</a>'
                 '<a href="/akn/ke/officialGazette/2026-12-01/215/eng@2026-12-01">Kenya Gazette Vol. CXXVIII-No. 215</a>'
                 '<a href="/akn/ke/officialGazette/2026-11-27/213/eng@2026-11-27">Kenya Gazette Vol. CXXVIII-No. 213</a>')
-        reader = FakeReader({"https://new.kenyalaw.org/gazettes/2026": (200, page)})
+        older = ('<a href="/akn/ke/officialGazette/gazette/2023-12-29/271/eng@2023-12-29" data-key-link="document">Kenya Gazette Vol. CXXV-No. 271</a>'
+                 '<a href="/akn/ke/officialGazette/government-gazette/2003-12-24/129/eng@2003-12-24">Kenya Gazette dated 2003-12-24 No. 129</a>')
+        reader = FakeReader({"https://new.kenyalaw.org/gazettes/2026": (200, page), "https://new.kenyalaw.org/gazettes/20": (200, older)})
+        self.assertEqual(sources.ke_gazette(reader, "2023-12-29")[0]["native_id"], "gazette/2023-12-29/271/eng@2023-12-29")
+        self.assertEqual(sources.ke_gazette(reader, "2003-12-24")[0]["title"], "Kenya Gazette dated 2003-12-24 No. 129")
         found = sources.ke_gazette(reader, "2026-12-01")
         self.assertEqual([(r["title"], r["type"]) for r in found], [("Kenya Gazette Vol. CXXVIII-No. 216", "Whole issue"), ("Kenya Gazette Vol. CXXVIII-No. 215", "Whole issue")])
         self.assertEqual(found[0]["official_link"], "https://new.kenyalaw.org/akn/ke/officialGazette/2026-12-01/216/eng@2026-12-01")
@@ -666,6 +670,9 @@ class MoreSources(unittest.TestCase):
         first, second = found["2026-12-01"][0], found["2026-12-02"][0]
         self.assertEqual((first["native_id"], first["issuing_body"], first["type"], first["title"]),
                          ("NL/2582737-3", "COMERCIO EXTERIOR Y TURISMO", "DECRETO SUPREMO", "DECRETO SUPREMO N° 013-2026-MINCETUR"))
+        self.assertEqual(sources.pe_peruano_range(FakeReader({"https://diariooficial.elperuano.pe/Normas/Filtro": (200, article.replace(
+            "DECRETO SUPREMO N&#176; 013-2026-MINCETUR", "CONVENIO Acuerdo Confederación Suiza - República del Perú") % ("2582526-1", "01/12/2026", ""))}),
+            "2026-12-01", "2026-12-01")["2026-12-01"][0]["type"], "CONVENIO")
         self.assertEqual((first["summary"], first["issue"], second["issue"]),
                          ("Decreto Supremo que aprueba derechos antidumping sobre aceros", "", "Edición extraordinaria"))
         self.assertEqual(marks(first), ["trade_measure", "materials_or_structures"])
