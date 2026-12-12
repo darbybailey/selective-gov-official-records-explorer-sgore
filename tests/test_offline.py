@@ -732,18 +732,15 @@ class MoreSources(unittest.TestCase):
             files["jorf/global/conteneur/JORFCONT0000000001%02d.xml" % number] = issue(day, "JORFTEXT0000000001%02d" % number)
         folder = '<a href="Freemium_jorf_global_20261108-140000.tar.gz">x</a> <a href="JORF_20261108-210452.tar.gz">y</a>'
         reader = FakeReader({sources.JORF_FOLDER + "Freemium": (200, tar_of(files)), sources.JORF_FOLDER: (200, folder)})
-        saved = sources.JORF_DATES_OF_A_FULL_YEAR
-        sources.JORF_DATES_OF_A_FULL_YEAR = 3   # in this made-up file, a year with issues on three dates or more counts as held in full
-        try:
-            what, parts = sources.fr_jorf_large_file(reader, {"Freemium_jorf_global_20261108-140000.tar.gz"})  # an earlier reading is done again
-            parts = list(parts)
-        finally:
-            sources.JORF_DATES_OF_A_FULL_YEAR = saved
-        self.assertEqual(what, "Freemium_jorf_global_20261108-140000.tar.gz, read as full years and single older issues")
+        what, parts = sources.fr_jorf_large_file(reader, {"Freemium_jorf_global_20261108-140000.tar.gz"})  # an earlier reading is done again
+        parts = list(parts)
+        self.assertEqual(what, "Freemium_jorf_global_20261108-140000.tar.gz, read as whole issues since 1990 and as some of the texts before 1990")
         self.assertIsNone(sources.fr_jorf_large_file(reader, {what}))  # the large file is taken in once
-        self.assertEqual([(first, last, len(by_day), full) for first, last, by_day, full in parts],
-                         [("1869-01-01", "1869-12-31", 1, False), ("1989-01-01", "1989-12-31", 1, False), ("1990-01-01", "1990-12-31", 3, True),
-                          ("1991-01-01", "1991-12-31", 4, True), ("1992-01-01", "1992-03-01", 1, True)])
+        # Before 1990 the file holds only some texts, and a part of that time says so. From 1990 it holds whole issues.
+        older = "some of the texts that were published before 1990"
+        self.assertEqual([(part[0], part[1], len(part[2])) + tuple(part[3:]) for part in parts],
+                         [("1869-01-01", "1869-12-31", 1, older), ("1989-01-01", "1989-12-31", 1, older), ("1990-01-01", "1990-12-31", 3),
+                          ("1991-01-01", "1991-12-31", 4), ("1992-01-01", "1992-03-01", 1)])
         rec = parts[0][2]["1869-01-01"][0]
         self.assertEqual((rec["type"], rec["issuing_body"], rec["issue"]), ("ARRETE", "Ministère de l'économie", "JORF du 1869-01-01"))
 
@@ -1079,7 +1076,8 @@ class Collecting(unittest.TestCase):
             if "everything.tar.gz" in done:
                 return None
             reader.log.append({"url": "https://example.gov/everything.tar.gz", "status": 200, "bytes": 5, "sha256": "x", "fetched_at": "t"})
-            return "everything.tar.gz", iter([("2025-11-29", "2025-11-30", {"2025-11-30": [core.record(source="filed", title="An older issue", issue_date="2025-11-30")]}, False),
+            return "everything.tar.gz", iter([("2025-11-29", "2025-11-30", {"2025-11-30": [core.record(source="filed", title="An older issue", issue_date="2025-11-30")]},
+                                               "some of the texts of November"),
                                               ("2025-12-30", "2025-12-31", {"2025-12-30": [core.record(source="filed", title="Steel", issue_date="2025-12-30")]}),
                                               ("2026-01-01", "2026-01-03", {"2026-01-02": [core.record(source="filed", title="A", issue_date="2026-01-02"),
                                                                                            core.record(source="filed", title="B", issue_date="2026-01-02")]})])
@@ -1108,15 +1106,50 @@ class Collecting(unittest.TestCase):
                          (2, [{"taken_in_from": "everything.tar.gz", "described_in": "bulk.json"}]))
         self.assertEqual(self.manifest("filed", "2025-12")["days"]["2025-12-30"]["marked"], 1)
         self.assertEqual(sorted(self.manifest("filed", "2025-12")["days"]), ["2025-12-30", "2025-12-31"])
-        # Where the file holds only some issues of a time, a date without an issue in the file is not available.
-        self.assertEqual({day: entry["status"] for day, entry in self.manifest("filed", "2025-11")["days"].items()},
-                         {"2025-11-29": "not available", "2025-11-30": "collected"})
+        # Where the file holds only some texts of a time, a date without records is not available, and a date with records says so in a note.
+        self.assertEqual({day: (entry["status"], entry["note"]) for day, entry in self.manifest("filed", "2025-11")["days"].items()},
+                         {"2025-11-29": ("not available", "what was taken in holds only some of the texts of November, and nothing of this date"),
+                          "2025-11-30": ("collected", "what was taken in holds only some of the texts of November")})
+        self.assertNotIn("note", self.manifest("filed", "2025-12")["days"]["2025-12-30"])
         with open(os.path.join(self.out, "filed", "bulk.json"), encoding="utf-8") as handle:
             taken, = json.load(handle)
         self.assertEqual((taken["what"], taken["first"], taken["last"], taken["dates_with_an_issue"], taken["records"]),
                          ("everything.tar.gz", "2025-11-29", "2026-01-03", 3, 4))
         self.assertEqual(taken["requests"][0]["url"], "https://example.gov/everything.tar.gz")
         self.assertEqual(index.check(index.load(self.out))[2], [])
+
+    def test_a_second_reading_of_a_large_file_corrects_what_an_earlier_reading_wrote(self):
+        """An earlier reading wrote "no items found" for dates that the file does not hold. A corrected reading
+        writes "not available" for them and adds a note to the dates it holds in part, without rewriting any file of records."""
+        reading = {"limits": ()}
+
+        def fill(reader, done):
+            what = "everything.tar.gz" + (", read again" if reading["limits"] else "")
+            if what in done:
+                return None
+            return what, iter([("1989-12-30", "1989-12-31", {"1989-12-30": [core.record(source="filed", title="A decree", issue_date="1989-12-30")]}) + reading["limits"]])
+
+        self.use(filed=lambda reader, day: [])
+        saved = dict(collect.BULK)
+        collect.BULK.clear()
+        collect.BULK["filed"] = (fill,)
+        try:
+            collect.bulk_fill("filed", self.out, FakeReader({}))
+            first = self.manifest("filed", "1989-12")["days"]
+            self.assertEqual((first["1989-12-30"]["status"], first["1989-12-31"]["status"]), ("collected", "no items found"))
+            reading["limits"] = ("some of the texts of that time",)
+            collect.bulk_fill("filed", self.out, FakeReader({}))
+        finally:
+            collect.BULK.clear()
+            collect.BULK.update(saved)
+        second = self.manifest("filed", "1989-12")["days"]
+        self.assertEqual((second["1989-12-31"]["status"], second["1989-12-31"]["note"]),
+                         ("not available", "what was taken in holds only some of the texts of that time, and nothing of this date"))
+        self.assertEqual(second["1989-12-30"]["note"], "what was taken in holds only some of the texts of that time")
+        self.assertEqual((second["1989-12-30"]["file_sha256"], second["1989-12-30"]["collected_at"]),
+                         (first["1989-12-30"]["file_sha256"], first["1989-12-30"]["collected_at"]))
+        with open(os.path.join(self.out, "filed", "bulk.json"), encoding="utf-8") as handle:
+            self.assertEqual([entry["what"] for entry in json.load(handle)], ["everything.tar.gz", "everything.tar.gz, read again"])
 
     def test_a_large_file_that_cannot_be_read_is_tried_again_on_the_next_run(self):
         def broken(reader, done):

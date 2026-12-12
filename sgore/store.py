@@ -77,6 +77,9 @@ class Month:
             path = os.path.join(self.folder, name)
             if earlier and earlier.get("status") == "collected" and earlier.get("content_sha256") == sha256(content) and os.path.exists(path):
                 self._asked_again(earlier, stamp)
+                if outcome.get("note") and earlier.get("note") != outcome["note"]:
+                    earlier["note"] = outcome["note"]  # what is known about the limits of these records
+                    self.changed = True
                 return  # the issue reads the same as in the earlier collection, so nothing is rewritten
             packed = pack(content)
             os.makedirs(self.folder, exist_ok=True)
@@ -84,6 +87,8 @@ class Month:
                 handle.write(packed)
             self.days[day] = dict(stamp, status="collected", items=len(records), marked=sum(1 for rec in records if rec.get("marks")),
                                   file=name, file_sha256=sha256(packed), content_sha256=sha256(content), requests=outcome.get("requests") or [])
+            if outcome.get("note"):
+                self.days[day]["note"] = outcome["note"]
             self.changed = True
             return
         attempt = dict(stamp, status=outcome["status"])

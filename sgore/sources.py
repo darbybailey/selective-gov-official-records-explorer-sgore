@@ -515,10 +515,12 @@ def jorf_records(archive, day):
 JORF_FOLDER = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
 
 
-# The large file holds nearly every issue of recent decades and a few issues of older times. A year counts as
-# held in full when the file has issues on this many dates of it or more. The Journal officiel appears about 300 times a year.
-JORF_DATES_OF_A_FULL_YEAR = 200
-JORF_READING = ", read as full years and single older issues"
+# The service that publishes the file (DILA) describes it as the documents of the "Lois et décrets" edition
+# since 1990. The file also holds texts of 1861 to 1989, but only some of the texts of each issue of that time,
+# and for many dates of that time none. The collection shows the same: about 27 texts a date in 1989 and 67 in 1990.
+JORF_WHOLE_ISSUES_SINCE = "1990-01-01"
+JORF_OLDER = "some of the texts that were published before 1990"
+JORF_READING = ", read as whole issues since 1990 and as some of the texts before 1990"
 
 
 def fr_jorf_large_file(reader, done):
@@ -543,18 +545,14 @@ def _jorf_large_file_parts(reader, address):
         if A_DATE.match(issue[0]) and "1800-01-01" <= issue[0] <= today:
             by_year.setdefault(issue[0][:4], []).append(issue)
     days = sorted(issue[0] for year in by_year.values() for issue in year)
-    # The years that the file holds in full are the unbroken run of full years that ends with the newest year.
-    # (The newest year is cut off at the date of the file, so it is not counted.)
-    full_from = days[-1][:4]
-    for year in sorted(by_year, reverse=True)[1:]:
-        if len({issue[0] for issue in by_year[year]}) < JORF_DATES_OF_A_FULL_YEAR or int(year) != int(full_from) - 1:
-            break
-        full_from = year
     for year in sorted(by_year):
         in_year = sorted(by_year[year], key=lambda issue: (issue[0], issue[1]))
         by_day = {day: _jorf_day(day, in_year, texts) for day in sorted({issue[0] for issue in in_year})}
-        # For an older year with a few issues only, the dates without an issue in the file are not available.
-        yield max(year + "-01-01", days[0]), min(year + "-12-31", days[-1]), by_day, year >= full_from
+        first, last = max(year + "-01-01", days[0]), min(year + "-12-31", days[-1])
+        if first < JORF_WHOLE_ISSUES_SINCE:
+            yield first, last, by_day, JORF_OLDER
+        else:
+            yield first, last, by_day
 
 
 def fr_jorf(reader, day):

@@ -18,7 +18,7 @@ import urllib.request
 import urllib.robotparser
 from datetime import datetime, timezone
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 HOME = "https://github.com/darbybailey/selective-gov-official-records-explorer-sgore"
 USER_AGENT = "sgore/%s (+%s)" % (VERSION, HOME)
 

@@ -189,12 +189,12 @@ def bulk_fill(name, out, reader, hook=""):
             taken = {"what": what, "first": "", "last": "", "dates_with_an_issue": 0, "records": 0}
             for part in parts:
                 # A part is (first date, last date, {date: records}). It says that the file or list holds every issue
-                # from the first date to the last, so a date without records had no issue. A fourth value of False
-                # says that the file holds only some issues of that time, so a date without records is not available.
+                # from the first date to the last, so a date without records had no issue. A fourth value says in words
+                # that the file holds less than that for this time, for example "some of the issues before 1950".
+                # Then a date without records is not available, and a date with records carries that as a note.
                 first, last, by_day = part[:3]
-                holds_every_issue = len(part) < 4 or bool(part[3])
-                nothing = ({"status": "no items found", "note": ""} if holds_every_issue else
-                           {"status": "not available", "note": "what was taken in holds only some issues of this time, and none of this date"})
+                holds_only = part[3] if len(part) > 3 else ""
+                note = ("what was taken in holds only " + holds_only) if holds_only else ""
                 for month in months_from(first, last):
                     box = open_month(out, name, month)
                     for day in days_of(month, last):
@@ -203,8 +203,13 @@ def bulk_fill(name, out, reader, hook=""):
                         found = by_day.get(day) or []
                         for rec in found:
                             rec["marks"] = marks(rec)
-                        box.record(day, dict(nothing if not found else {"status": "collected", "note": ""}, records=found or None,
-                                             requests=[{"taken_in_from": what, "described_in": "bulk.json"}]))
+                        if found:
+                            outcome = {"status": "collected", "note": note}
+                        elif holds_only:
+                            outcome = {"status": "not available", "note": note + ", and nothing of this date"}
+                        else:
+                            outcome = {"status": "no items found", "note": ""}
+                        box.record(day, dict(outcome, records=found or None, requests=[{"taken_in_from": what, "described_in": "bulk.json"}]))
                         taken["dates_with_an_issue"] += 1 if found else 0
                         taken["records"] += len(found)
                     if box.save():
