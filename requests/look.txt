@@ -1,4 +1,5 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, ninth look: whether Peru's answer for one date names a norm more than once.
+# December 12, 2026, tenth look: whether Peru's answer for a month names a norm under more than one date.
 
-https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/12/2026&cdhasta=01/12/2026 | head=0 | count=<article;;<h5>\s*<a href;;Fecha: | distinct=<h5>\s*<a href="[^"]*"
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/11/2026&cdhasta=30/11/2026 | head=0 | count=<article;;Fecha: | distinct=<h5>\s*<a href="[^"]*"
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/12/2026&cdhasta=11/12/2026 | head=0 | count=<article;;Fecha: 01/12/2026 | distinct=<h5>\s*<a href="[^"]*"
