@@ -1,6 +1,4 @@
 # What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
-# December 12, 2026, eighth look: the form of the links in Kenya's list of the issues of 2023, 2003 and 1990.
+# December 12, 2026, ninth look: whether Peru's answer for one date names a norm more than once.
 
-https://new.kenyalaw.org/gazettes/2023 | head=0 | count=/akn/ke/officialGazette/2023;;/akn/;;officialGazette | find=href="/akn/[^"]*"[^>]*>[^<]*
-https://new.kenyalaw.org/gazettes/2003 | head=0 | count=/akn/;;officialGazette | find=href="/akn/[^"]*"[^>]*>[^<]*
-https://new.kenyalaw.org/gazettes/1990 | head=0 | count=/akn/;;officialGazette | find=href="/akn/[^"]*"[^>]*>[^<]*
+https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=12%2F12%2F2026%2000%3A00%3A00 | form=cddesde=01/12/2026&cdhasta=01/12/2026 | head=0 | count=<article;;<h5>\s*<a href;;Fecha: | distinct=<h5>\s*<a href="[^"]*"
