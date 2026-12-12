@@ -551,6 +551,29 @@ class Collecting(unittest.TestCase):
         collect.backfill("daily", self.out, FakeReader({}), "2026-10", "2026-11-03")
         self.assertEqual(len(self.manifest("daily", "2026-10")["days"]), 31)
 
+    def test_dates_that_failed_before_do_not_end_a_run(self):
+        """Spain's service answers a few dates with an error every time. Tried again, they must not stop the walk."""
+        broken = {"2026-%02d-05" % month for month in range(2, 11)}  # one date in each of nine months
+
+        def daily(reader, day):
+            if day in broken:
+                raise IOError("the service answered with status 500")
+            return [core.record(source="daily", title="Notice", issue_date=day)]
+
+        self.use(daily=daily)
+        reason = collect.backfill("daily", self.out, FakeReader({}), "2026-01", "2026-11-03")
+        self.assertEqual(reason, "every month back to 2026-01 is finished")  # failures with good dates between them
+        reason = collect.backfill("daily", self.out, FakeReader({}), "2026-01", "2026-11-03")
+        self.assertEqual(reason, "every month back to 2026-01 is finished")  # nine failures and nothing between them
+        self.assertEqual(self.manifest("daily", "2026-02")["days"]["2026-02-05"]["attempts"], 2)
+
+        def down(reader, day):
+            raise IOError("the service answered with status 503")
+
+        self.use(down=down)
+        reason = collect.backfill("down", self.out, FakeReader({}), "2026-01", "2026-11-03")
+        self.assertEqual(reason, "the service failed 8 times in a row in 2026-10, so this run stopped")
+
     def test_the_walk_back_stops_by_itself_where_the_service_has_nothing_older(self):
         def began_in_june(reader, day):
             return [core.record(source="began_in_june", title="Notice", issue_date=day)] if day >= "2026-06-01" else []

@@ -186,12 +186,18 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
                 if box.save():
                     run_hook(hook, name)
                 return "the time for this run was used up in %s" % month
+            failed_before = box.status(day) == "failed"
             box.record(day, attempt(name, day, reader))
             if box.status(day) == "postponed":
                 if box.save():
                     run_hook(hook, name)
                 return "the site asked the collector to slow down in %s, so this run stopped there" % month
-            failures = failures + 1 if box.status(day) == "failed" else 0
+            # A date that failed in an earlier run and fails again says nothing new about the service, so it is
+            # not counted. Only dates that fail for the first time, one after another, end the run.
+            if box.status(day) != "failed":
+                failures = 0
+            elif not failed_before:
+                failures += 1
             if failures >= FAILURES_IN_A_ROW_THAT_END_A_RUN:
                 break
         if box.save():

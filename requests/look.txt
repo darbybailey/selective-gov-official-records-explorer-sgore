@@ -1,0 +1,58 @@
+# What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
+# December 12, 2026: how far back the present sources go, and which further governments offer a list that can be read.
+
+# --- sources that are already collected: is there anything older?
+https://dof.gob.mx/index_111.php?year=1998&month=12&day=15&edicion=MAT | head=0 | links=nota|imagen|pdf | find=1998
+https://dof.gob.mx/index_113.php?year=1998&month=12&day=15 | head=0 | links=nota|imagen|pdf
+https://dof.gob.mx/index_111.php?year=1975&month=06&day=16&edicion=MAT | head=0 | links=nota|imagen|pdf
+https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=1997-06-02&end-publish-date=1997-06-06&results-page-size=3 | keys=1 | head=300
+https://www.thegazette.co.uk/all-notices/notice/data.json?start-publish-date=1950-06-01&end-publish-date=1950-06-30&results-page-size=3 | keys=1 | head=300
+https://api.sejm.gov.pl/eli/acts/DU | head=700
+https://api.sejm.gov.pl/eli/acts/MP | head=700
+https://api.sejm.gov.pl/eli/acts/DU/1930 | keys=1 | head=0
+https://api.sejm.gov.pl/eli/acts/DU/1941 | keys=1 | head=0
+https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+%28COUNT%28DISTINCT+%3Fact%29+AS+%3Facts%29+%28MIN%28%3Fdate%29+AS+%3Ffirst%29+WHERE+%7B+%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.+FILTER%28%3Fdate+%3E%3D+%221840-01-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%221869-12-31%22%5E%5Exsd%3Adate%29+%7D&format=text%2Fcsv | head=200
+https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+%28COUNT%28DISTINCT+%3Fact%29+AS+%3Facts%29+%28MIN%28%3Fdate%29+AS+%3Ffirst%29+WHERE+%7B+%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.+FILTER%28%3Fdate+%3E%3D+%221900-01-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%221900-12-31%22%5E%5Exsd%3Adate%29+%7D&format=text%2Fcsv | head=200
+https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+%28COUNT%28DISTINCT+%3Fact%29+AS+%3Facts%29+%28MIN%28%3Fdate%29+AS+%3Ffirst%29+WHERE+%7B+%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.+FILTER%28%3Fdate+%3E%3D+%221940-01-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%221940-12-31%22%5E%5Exsd%3Adate%29+%7D&format=text%2Fcsv | head=200
+https://fedlex.data.admin.ch/sparqlendpoint?query=PREFIX+jolux%3A+%3Chttp%3A%2F%2Fdata.legilux.public.lu%2Fresource%2Fontology%2Fjolux%23%3E%0APREFIX+xsd%3A+%3Chttp%3A%2F%2Fwww.w3.org%2F2001%2FXMLSchema%23%3E%0ASELECT+%28COUNT%28DISTINCT+%3Fact%29+AS+%3Facts%29+%28MIN%28%3Fdate%29+AS+%3Ffirst%29+WHERE+%7B+%3Fact+jolux%3ApublicationDate+%3Fdate+%3B+a+jolux%3AAct+.+FILTER%28%3Fdate+%3E%3D+%221949-01-01%22%5E%5Exsd%3Adate+%26%26+%3Fdate+%3C%3D+%221949-12-31%22%5E%5Exsd%3Adate%29+%7D&format=text%2Fcsv | head=200
+https://www.boe.es/datosabiertos/api/boe/sumario/19600905 | accept=application/json | head=300
+https://www.boe.es/datosabiertos/api/boe/sumario/19500103 | accept=application/json | head=300
+https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblPdf&Kundmachung.Von=1995-06-01&Kundmachung.Bis=1995-06-30&DokumenteProSeite=Ten&Seitennummer=1 | keys=1 | head=1800
+https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=BgblAlt&Kundmachung.Von=1925-06-01&Kundmachung.Bis=1925-06-30&DokumenteProSeite=Ten&Seitennummer=1 | keys=1 | head=1200
+https://echanges.dila.gouv.fr/OPENDATA/JORF/ | head=0 | find=Freemium[^"<]*
+https://gazette.gc.ca/rp-pr/p1/2005/2005-06-18/html/index-eng.html | head=300 | links=html
+https://www.resmigazete.gov.tr/eskiler/2000/06/20000615.htm | head=200 | links=20000615
+https://www.legislation.gov.uk/new/1990-03-01/data.feed | head=500
+
+# --- further governments: is there a list of what was published, by date?
+https://data.riksdagen.se/dokumentlista/?doktyp=sfs&from=2026-11-01&tom=2026-11-30&sort=datum&sortorder=asc&utformat=json&p=1 | keys=1 | head=1500
+https://laws.e-gov.go.jp/api/2/laws?promulgation_date_from=2026-11-01&promulgation_date_to=2026-11-30&limit=3 | keys=1 | head=1500
+http://publication.pravo.gov.ru/api/Documents?PublishDateFrom=01.12.2026&PublishDateTo=01.12.2026&PageSize=3&Index=1 | keys=1 | head=1500
+https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/list?format=json&limit=3&startYear=2026&endYear=2026 | keys=1 | head=800
+https://api.retsinformation.dk/v1/Documents?date=2026-12-09 | keys=1 | head=800
+https://www.lovtidende.dk/ | head=300 | links=.
+https://www.riigiteataja.ee/ | head=0 | links=ilmu|api|otsing|rss
+https://www.riigiteataja.ee/api/oigusakt_otsing/1/otsi?leht=1&limiit=3 | keys=1 | head=600
+https://www.irishstatutebook.ie/eli/2026/si/ | head=0 | links=/eli/2026/si/\d+
+https://narodne-novine.nn.hr/ | head=0 | links=clanci|search|api|eli
+https://www.e-sbirka.cz/ | head=400 | links=.
+https://www.gld.gov.hk/egazette/english/gazette/toc.php | head=0 | links=.
+https://www.egazette.gov.sg/ | head=600 | links=.
+https://gazette.govt.nz/ | head=0 | links=notice|search|rss|feed
+https://www.legislation.govt.nz/subscribe/ | head=0 | links=atom|rss|feed|subscribe
+https://www.gov.za/documents/latest | head=0 | links=/documents/|/gazette
+https://new.kenyalaw.org/gazettes/2026 | head=0 | links=officialGazette|/gazettes/
+https://diariooficial.elperuano.pe/Normas | head=0 | links=. | find=LoadNorma[^"']*
+https://www.leychile.cl/Consulta/obtxml?opt=3&cantidad=3 | head=1200
+https://www.impo.com.uy/diariooficial/2026/12/10 | head=300 | links=/diariooficial/|/bases/
+https://uqn.gov.sa/wp-json/wp/v2/posts?per_page=2 | keys=1 | head=500
+https://gazette.nat.gov.tw/egFront/index.do | head=0 | links=.
+https://gwanbo.go.kr/ | head=400 | links=.
+https://www.gazzettaufficiale.it/30giorni/serie_generale | head=0 | links=caricaDettaglio|eli/gu|gazzetta/serie_generale
+https://www.lexml.gov.br/busca/SRU?operation=searchRetrieve&version=1.1&query=date+%3D+%222026-11-03%22&maximumRecords=3 | head=1500
+https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml | head=600
+https://repository.overheid.nl/sru?version=2.0&operation=searchRetrieve&maximumRecords=1&query=c.product-area%3D%3Dofficielepublicaties | head=800
+https://www.vestnesis.lv/ | head=0 | links=laidiens|url.php|rss
+https://diavgeia.gov.gr/opendata/search.json?from_issue_date=2026-12-01&to_issue_date=2026-12-01&size=2 | keys=1 | head=600
+https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw?$top=2&$format=json | keys=1 | head=600
+https://egazette.gov.in/ | head=300
