@@ -19,15 +19,26 @@ class FakeReader:
     def __init__(self, answers):
         self.answers = answers
         self.log = []
+        self.memo = {}
+        self.forms = []
 
-    def get(self, url, headers=None, reuse=False):
+    def get(self, url, headers=None, reuse=False, form=None):
+        if form:
+            self.forms.append(dict(form))
         for start, answer in self.answers.items():
             if url.startswith(start):
-                status, body = answer
+                status, body = answer(url, form) if callable(answer) else answer
                 body = body if isinstance(body, bytes) else body.encode("utf-8")
                 self.log.append({"url": url, "status": status, "bytes": len(body), "sha256": core.sha256(body), "fetched_at": "t"})
                 return status, body
+        self.log.append({"url": url, "status": 404, "bytes": 0, "sha256": core.sha256(b""), "fetched_at": "t"})
         return 404, b""
+
+    def download(self, url, path):
+        status, body = self.get(url)
+        with open(path, "wb") as handle:
+            handle.write(body)
+        return self.log[-1]
 
 
 def tar_of(files):
@@ -407,6 +418,320 @@ class Sources(unittest.TestCase):
         self.assertIn("asMadeRegisteredAt%20ge%202026-11-20T00%3A00%3A00%20and%20asMadeRegisteredAt%20lt%202026-11-21T00%3A00%3A00", reader.log[0]["url"])
 
 
+class MoreSources(unittest.TestCase):
+    """The readers added in version 0.4.0. Each made-up answer follows what the official service sent in December 2026."""
+
+    def test_mexico_reads_the_index_of_an_issue_kept_as_pictures(self):
+        row = ('<tr><td><a target="_blank" href="nota_to_imagen_fs.php?codnota=%s&amp;fecha=%s&amp;cod_diario=209802">'
+               '<img src="css/imagenes/icon_jpg.png" alt="Ver Imagen" /></a> </td> <td>&nbsp;&nbsp;</td> <td><p class="enlaces"> %s </p> </td></tr>')
+        page = ('<a href="nota_to_imagen_fs.php?cod_diario=209802&amp;pagina=0&amp;fecha=15/12/1998"><img/></a>'
+                '<td class="subtitle_azul">SECRETARIA DE HACIENDA Y CREDITO PUBLICO</td>'
+                + row % ("4903359", "15/12/1998", "ACUERDO mediante el cual se revoca la autorizaci&oacute;n otorgada a Uni&oacute;n de Cr&eacute;dito")
+                + row % ("4903360", "15/12/1998", "RESOLUCION por la que se revoca la concesi&oacute;n")
+                + '<td class="subtitle_azul">BANCO DE MEXICO</td>' + row % ("4903381", "15/12/1998", "TIPO de cambio")
+                + row % ("4903000", "14/12/1998", "NOTA de otro d&iacute;a"))
+        start = "https://dof.gob.mx/index_111.php?year=1998&month=12&day=15&edicion="
+        found = sources.mx_dof(FakeReader({start + "MAT": (200, page)}), "1998-12-15")
+        self.assertEqual([(r["native_id"], r["issuing_body"]) for r in found],
+                         [("4903359", "SECRETARIA DE HACIENDA Y CREDITO PUBLICO"), ("4903360", "SECRETARIA DE HACIENDA Y CREDITO PUBLICO"),
+                          ("4903381", "BANCO DE MEXICO")])
+        self.assertEqual(found[0]["title"], "ACUERDO mediante el cual se revoca la autorización otorgada a Unión de Crédito")
+        self.assertEqual(found[0]["official_link"], "https://dof.gob.mx/nota_to_imagen_fs.php?codnota=4903359&fecha=15/12/1998&cod_diario=209802")
+        # From 1999 a page offers each note as text and as a picture. The note is then taken once, from the text.
+        both = ('<td class="subtitle_azul">SECRETARIA DE ECONOMIA</td><a href="/nota_detalle.php?codigo=4945001&amp;fecha=15/03/1999">Acuerdo</a>'
+                + row % ("4945001", "15/03/1999", "Acuerdo"))
+        start = "https://dof.gob.mx/index_111.php?year=1999&month=03&day=15&edicion="
+        self.assertEqual(len(sources.mx_dof(FakeReader({start + "MAT": (200, both)}), "1999-03-15")), 1)
+
+    def test_italy_reads_the_contents_page_of_the_issue_of_the_day(self):
+        year = ('<a href="/gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=2026-11-12&numeroGazzetta=264">n° 264 del 12-11-2026</a>'
+                '<a href="/gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=2026-11-13&amp;numeroGazzetta=265">n° 265 del 13-11-2026</a>')
+        act = ('<span class="risultato"> <a href="/atto/serie_generale/caricaDettaglioAtto/originario?atto.dataPubblicazioneGazzetta=2026-11-13'
+               '&atto.codiceRedazionale=%s&elenco30giorni=false"> <span class="data"> %s </span> </a> <a href="/atto/x"> %s (%s) '
+               '<span class="riferimento"> </span> <span class="pagina">Pag. 1</span> </a> </span>')
+        issue = ('<h2>Sommario</h2> <span class="rubrica"> LEGGI ED ALTRI ATTI NORMATIVI</span>'
+                 + act % ("26G00227", "DECRETO-LEGGE 13 novembre 2026, n. 207", "Disposizioni urgenti per la riduzione del costo dell'energia.", "26G00227")
+                 + '<span class="rubrica"> DECRETI, DELIBERE E ORDINANZE MINISTERIALI</span>'
+                 '<span class="emettitore">MINISTERO DELLE IMPRESE E DEL MADE IN ITALY</span>'
+                 + act % ("26A05899", "DECRETO 28 ottobre 2026", "Misure per le materie prime critiche.", "26A05899")
+                 + act % ("26A05899", "DECRETO 28 ottobre 2026", "Ripetuto.", "26A05899"))
+        site = "https://www.gazzettaufficiale.it/"
+        reader = FakeReader({site + "ricercaArchivioCompleto/serie_generale/2026": (200, year),
+                             site + "gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=2026-11-13&numeroGazzetta=265": (200, issue)})
+        found = sources.it_gazzetta(reader, "2026-11-13")
+        self.assertEqual([(r["native_id"], r["type"], r["section"], r["issuing_body"]) for r in found],
+                         [("26G00227", "DECRETO-LEGGE", "LEGGI ED ALTRI ATTI NORMATIVI", ""),
+                          ("26A05899", "DECRETO", "DECRETI, DELIBERE E ORDINANZE MINISTERIALI", "MINISTERO DELLE IMPRESE E DEL MADE IN ITALY")])
+        self.assertEqual(found[0]["title"], "Disposizioni urgenti per la riduzione del costo dell'energia.")
+        self.assertEqual((found[0]["summary"], found[0]["issue"]), ("DECRETO-LEGGE 13 novembre 2026, n. 207", "n. 265"))
+        self.assertEqual(found[0]["official_link"], "https://www.gazzettaufficiale.it/eli/id/2026/11/13/26G00227/sg")
+        self.assertEqual(sources.it_gazzetta(reader, "2026-11-15"), [])  # a date without an issue asks for no issue page
+        self.assertEqual(len(reader.log), 3)
+
+    def test_russia_reads_the_federal_parts_and_checks_the_dates(self):
+        def document(number, day, name):
+            return {"eoNumber": number, "publishDateShort": day + "T00:00:00", "complexName": name, "number": "906",
+                    "signatoryAuthorityId": "a1", "documentTypeId": "t1"}
+
+        def documents(url, form):
+            part = url.split("block=")[1].split("&")[0]
+            if part == "president" and "Index=1" in url:
+                return 200, json.dumps({"items": [document("0001202612010003", "2026-12-01", "Указ Президента Российской Федерации от 01.12.2026 № 906")],
+                                        "pagesTotalCount": 2})
+            if part == "president":
+                return 200, json.dumps({"items": [document("0001202612020001", "2026-12-02", "Распоряжение"),
+                                                  document("0001202612010003", "2026-12-01", "repeated")], "pagesTotalCount": 2})
+            return 200, json.dumps({"items": [], "pagesTotalCount": 0})
+
+        site = "http://publication.pravo.gov.ru/api/"
+        reader = FakeReader({site + "SignatoryAuthorities": (200, json.dumps([{"id": "a1", "name": "Президент Российской Федерации"}])),
+                             site + "DocumentTypes": (200, json.dumps([{"id": "t1", "name": "Указ"}])), site + "Documents": documents})
+        found = sources.ru_pravo_range(reader, "2026-12-01", "2026-12-31")
+        self.assertEqual({day: [r["native_id"] for r in records] for day, records in found.items()},
+                         {"2026-12-01": ["0001202612010003"], "2026-12-02": ["0001202612020001"]})
+        first = found["2026-12-01"][0]
+        self.assertEqual((first["issuing_body"], first["type"], first["section"]),
+                         ("Президент Российской Федерации", "Указ", "President of the Russian Federation"))
+        self.assertEqual(first["official_link"], "http://publication.pravo.gov.ru/document/0001202612010003")
+        self.assertTrue(any("PublishDateFrom=01.12.2026&PublishDateTo=31.12.2026" in entry["url"] for entry in reader.log))
+        # The portal answers with its newest acts when it does not understand a range. Those must not be filed under other dates.
+        newest = FakeReader({site + "Documents": (200, json.dumps({"items": [document("1", "2026-12-11", "x")], "pagesTotalCount": 1}))})
+        with self.assertRaises(IOError):
+            sources.ru_pravo_range(newest, "2026-11-01", "2026-11-30")
+
+    def test_japan_and_sweden_are_asked_for_a_range(self):
+        def laws(url, form):
+            if "offset=0" in url:
+                return 200, json.dumps({"total_count": 2, "next_offset": 1, "laws": [
+                    {"law_info": {"law_type": "Act", "law_id": "508AC0000000083", "law_num": "令和八年法律第八十三号", "promulgation_date": "2026-11-18"},
+                     "revision_info": {"law_title": "半導体の安定供給に関する法律", "category": "産業通則"}}]})
+            return 200, json.dumps({"total_count": 2, "laws": [
+                {"law_info": {"law_type": "CabinetOrder", "law_id": "508CO0000000351", "law_num": "令和八年政令第三百五十一号", "promulgation_date": "2026-11-18"},
+                 "current_revision_info": {"law_title": "政令"}}]})
+
+        reader = FakeReader({"https://laws.e-gov.go.jp/api/2/laws": laws})
+        found = sources.jp_laws_range(reader, "2026-01-01", "2026-12-31")
+        self.assertEqual([(r["native_id"], r["type"]) for r in found["2026-11-18"]], [("508AC0000000083", "Act"), ("508CO0000000351", "Cabinet Order")])
+        self.assertEqual(found["2026-11-18"][0]["official_link"], "https://laws.e-gov.go.jp/law/508AC0000000083")
+        self.assertIn("materials_or_structures", marks(found["2026-11-18"][0]))
+        self.assertEqual(sources.jp_laws(reader, "2026-11-18")[0]["issue"], "令和八年法律第八十三号")
+
+        listing = {"dokumentlista": {"@sidor": "1", "dokument": [
+            {"datum": "2026-11-12", "dok_id": "sfs-2026-1865", "titel": "Förordning (2026:1865) om urbant avloppsvatten", "beteckning": "2026:1865",
+             "organ": "Klimat- och näringslivsdepartementet", "undertitel": ""}]}}
+        reader = FakeReader({"https://data.riksdagen.se/dokumentlista/": (200, json.dumps(listing))})
+        found = sources.se_sfs_range(reader, "2026-01-01", "2026-12-31")
+        self.assertEqual((found["2026-11-12"][0]["native_id"], found["2026-11-12"][0]["issuing_body"]),
+                         ("sfs-2026-1865", "Klimat- och näringslivsdepartementet"))
+        self.assertEqual(found["2026-11-12"][0]["official_link"], "https://data.riksdagen.se/dokument/sfs-2026-1865.html")
+        empty = FakeReader({"https://data.riksdagen.se/dokumentlista/": (200, json.dumps({"dokumentlista": {"@sidor": "0", "dokument": None}}))})
+        self.assertEqual(sources.se_sfs_range(empty, "1801-01-01", "1801-12-31"), {})
+
+    GERMAN_FEED = ('<rss xmlns:meta="http://recht.bund.de/rss/meta"><channel>'
+                   '<item><title>Gesetz zum Markthochlauf nachhaltiger Flugkraftstoffe</title><link>https://www.recht.bund.de/eli/bund/bgbl-1/2026/368</link>'
+                   '<pubDate>2026-12-08</pubDate><meta:typ>Gesetz</meta:typ><meta:initiant>Bundesministerium für Verkehr</meta:initiant>'
+                   '<meta:fundstelle>BGBl. 2026 I Nr. 368 vom 08.12.2026</meta:fundstelle><meta:bgbl>I</meta:bgbl><meta:sachgebiet>Luftverkehr</meta:sachgebiet></item>'
+                   '<item><title>Bekanntmachung</title><link>https://www.recht.bund.de/eli/bund/bgbl-2/2026/110</link><pubDate>2026-04-28</pubDate>'
+                   '<meta:bgbl>II</meta:bgbl></item>'
+                   '<item><title>Verordnung</title><link>https://www.recht.bund.de/eli/bund/bgbl-1/2026/110</link><pubDate>2026-04-27</pubDate>'
+                   '<meta:bgbl>I</meta:bgbl></item></channel></rss>')
+
+    def test_germany_reads_the_feed_and_leaves_its_oldest_date_alone(self):
+        reader = FakeReader({"https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml": (200, self.GERMAN_FEED)})
+        found = sources.de_bgbl(reader, "2026-12-08")
+        self.assertEqual((found[0]["native_id"], found[0]["gazette"], found[0]["type"], found[0]["issuing_body"], found[0]["section"]),
+                         ("bgbl-1/2026/368", "Bundesgesetzblatt Teil I", "Gesetz", "Bundesministerium für Verkehr", "Luftverkehr"))
+        self.assertEqual(sources.de_bgbl(reader, "2026-12-09"), [])
+        self.assertEqual(sources.de_bgbl(reader, "2026-04-28")[0]["gazette"], "Bundesgesetzblatt Teil II")
+        for too_old in ("2026-04-27", "2025-06-01"):
+            with self.assertRaises(core.NotAvailable):
+                sources.de_bgbl(reader, too_old)
+
+    def test_germany_reads_older_acts_by_their_numbers(self):
+        def act(url, form):
+            part, year, number = [int(piece) for piece in url.split("/bgbl-")[1].split("/")]
+            dates = {(1, 2025): {1: "03.01.2025", 2: "07.01.2025", 4: "09.01.2025"}, (1, 2026): {1: "05.01.2026", 2: "30.04.2026", 3: "02.05.2026"},
+                     (2, 2024): {1: "29.07.2024"}}
+            day = dates.get((part, year), {}).get(number)
+            if not day:
+                return 404, "<title>HTTP Status 404</title>"
+            return 200, ('<h1 id="headerhead">Navigation</h1><h1 id="introH"> <span>Verordnung Nummer %d</span> </h1>'
+                         '<h2 class="h3"> BGBl. %d %s Nr. %d vom %s</h2>' % (number, year, "I" * part, number, day))
+
+        reader = FakeReader({"https://www.recht.bund.de/rss/feeds/rss_bgbl-1-2.xml": (200, self.GERMAN_FEED),
+                             "https://www.recht.bund.de/eli/bund/bgbl-": act})
+        self.assertIsNone(sources.de_bgbl_by_number(reader, {"acts by number, before the feed"}))
+        what, parts = sources.de_bgbl_by_number(reader, set())
+        (first, last, by_day), = list(parts)
+        self.assertEqual((first, last), ("2023-01-01", "2026-04-27"))
+        self.assertEqual(sorted(by_day), ["2024-07-29", "2025-01-03", "2025-01-07", "2025-01-09", "2026-01-05"])  # the acts of the feed's time are left to the feed
+        self.assertEqual((by_day["2025-01-09"][0]["native_id"], by_day["2025-01-09"][0]["title"], by_day["2024-07-29"][0]["gazette"]),
+                         ("bgbl-1/2025/4", "Verordnung Nummer 4", "Bundesgesetzblatt Teil II"))
+
+    @staticmethod
+    def south_african_page(rows, last_page=7):
+        row = ('<tr class="odd"> <td headers="view-title-1-table-column" class="views-field views-field-title-1"><div class="gazettetitle link-blue">'
+               '<a href="/documents/notices/%s" hreflang="en">%s</a></div> <div class="gazetteheader"> <div class="gazette-result"> </div> </div>'
+               '<div class="gazetteheader"> <div class="gazette-result">G 55895</div> </div> <div class="gazetteheader"> <div class="gazette-result">'
+               '<h2> General Notice </h2> GeN 4319</div> </div> <div class="gazetteheader"> <div class="gazette-result">- Comment by '
+               '<time datetime="2026-12-30T12:00:00Z">30 Dec 2026</time> </div> </div> </td> <td headers="view-field-gcisdoc-document-date-table-column" '
+               'class="views-field views-field-field-gcisdoc-document-date"><time datetime="%sT12:00:00Z">x</time> </td> <td headers="x" '
+               'class="views-field views-field-field-gcisdoc-doctype"><a href="/taxonomy/term/545" hreflang="en">Notices</a> </td> </tr>')
+        return ("<table><tbody>" + "".join(row % (name, "Steel tariff: " + name, day) for name, day in rows) + "</tbody></table>"
+                + '<a href="?page=%d" title="Go to last page">Last</a>' % last_page)
+
+    def test_south_africa_finds_its_place_in_a_long_list(self):
+        # Eight pages, newest first, two documents on each. Page 5 holds October 3 and October 2, 2026.
+        days = ["2026-12-10", "2026-12-09", "2026-11-20", "2026-11-19", "2026-11-05", "2026-11-04", "2026-10-21", "2026-10-20",
+                "2026-10-08", "2026-10-07", "2026-10-03", "2026-10-02", "2026-09-15", "2026-09-14", "2026-08-01", "2026-07-31"]
+
+        def page(url, form):
+            number = int(url.split("page=")[1])
+            return 200, self.south_african_page([("n%02d" % at, days[at]) for at in (2 * number, 2 * number + 1)] if number < 8 else [])
+
+        reader = FakeReader({"https://www.gov.za/documents/latest?page=": page})
+        found = sources.za_gov_documents_range(reader, "2026-10-01", "2026-10-31")
+        self.assertEqual(sorted(found), ["2026-10-02", "2026-10-03", "2026-10-07", "2026-10-08", "2026-10-20", "2026-10-21"])
+        rec = found["2026-10-21"][0]
+        self.assertEqual((rec["issue"], rec["section"], rec["type"], rec["summary"]), ("G 55895", "General Notice GeN 4319", "Notices", "Comment by 30 Dec 2026"))
+        self.assertEqual(rec["official_link"], "https://www.gov.za/documents/notices/n06")
+        self.assertLess(len(reader.log), 8)   # the place was found without reading every page
+        asked = len(reader.log)
+        self.assertEqual(sorted(sources.za_gov_documents_range(reader, "2026-09-01", "2026-09-30")), ["2026-09-14", "2026-09-15"])
+        self.assertLessEqual(len(reader.log) - asked, 1)  # the month before starts from the pages that are already known
+        self.assertEqual(sources.za_gov_documents_range(reader, "1980-01-01", "1980-01-31"), {})
+
+    def test_kenya_lists_the_issues_of_the_day(self):
+        page = ('<a href="/gazettes/2025">2025</a><a href="/akn/ke/officialGazette/2026-12-01/216/eng@2026-12-01">Kenya Gazette Vol. CXXVIII-No. 216</a>'
+                '<a href="/akn/ke/officialGazette/2026-12-01/215/eng@2026-12-01">Kenya Gazette Vol. CXXVIII-No. 215</a>'
+                '<a href="/akn/ke/officialGazette/2026-11-27/213/eng@2026-11-27">Kenya Gazette Vol. CXXVIII-No. 213</a>')
+        reader = FakeReader({"https://new.kenyalaw.org/gazettes/2026": (200, page)})
+        found = sources.ke_gazette(reader, "2026-12-01")
+        self.assertEqual([(r["title"], r["type"]) for r in found], [("Kenya Gazette Vol. CXXVIII-No. 216", "Whole issue"), ("Kenya Gazette Vol. CXXVIII-No. 215", "Whole issue")])
+        self.assertEqual(found[0]["official_link"], "https://new.kenyalaw.org/akn/ke/officialGazette/2026-12-01/216/eng@2026-12-01")
+        self.assertEqual(sources.ke_gazette(reader, "2026-12-02"), [])
+
+    def test_latvia_reads_the_official_publications_of_an_issue(self):
+        year = ('<a href="https://www.vestnesis.lv/laidiens/2026/1">Janvāris</a><a href="https://www.vestnesis.lv/laidiens/2026/01/05/nr/1">05.01.2026., Nr.1 (8675)</a>'
+                '<a href="https://www.vestnesis.lv/laidiens/2026/01/14/nr/8">14.01.2026., Nr.8</a><a href="https://www.vestnesis.lv/laidiens/2026/01/14/nr/8A">14.01.2026., Nr.8A</a>')
+        issue = ('<a href="https://www.vestnesis.lv/op/2026/238.3">10.12.2026.OP 2026/238.3Grozījumi</a>'
+                 '<a href="https://www.vestnesis.lv/op/2026/1.4">OP 2026/1.4 Par alumīnija ievedmuitu <h4>Ministru kabineta rīkojums Nr. 404</h4></a>'
+                 '<a href="https://www.vestnesis.lv/op/2026/1.6">OP 2026/1.6 Par tirgus dalībnieku apvienošanos <h4>Konkurences padomes lēmums Nr. 33</h4></a>'
+                 '<h3>Oficiālie paziņojumi</h3><a href="https://www.vestnesis.lv/op/2026/1.IZ">Izsoles29</a><a href="https://www.vestnesis.lv/op/2026/1.MZ">Mantojumu ziņas25</a>')
+        site = "https://www.vestnesis.lv/laidiens/2026"
+        reader = FakeReader({site + "/01/05/nr/1": (200, issue), site + "/01/14/nr/8A": (200, ""), site + "/01/14/nr/8": (200, ""), site: (200, year)})
+        found = sources.lv_vestnesis(reader, "2026-01-05")
+        self.assertEqual([(r["native_id"], r["title"], r["type"]) for r in found],
+                         [("2026/1.4", "Par alumīnija ievedmuitu", "Ministru kabineta rīkojums Nr. 404"),
+                          ("2026/1.6", "Par tirgus dalībnieku apvienošanos", "Konkurences padomes lēmums Nr. 33")])
+        self.assertEqual((found[0]["issue"], found[0]["official_link"]), ("Nr. 1", "https://www.vestnesis.lv/op/2026/1.4"))
+        sources.lv_vestnesis(reader, "2026-01-14")
+        self.assertEqual([entry["url"][len(site):] for entry in reader.log[-2:]], ["/01/14/nr/8", "/01/14/nr/8A"])
+
+    def test_croatia_reads_the_list_of_a_year(self):
+        item = ('<div class="searchListItem"><table><tr><td><div><!--a href="article.aspx?id=1" target="_self"--> <a href="/clanci/%s/%s.html" target="_self"> %s '
+                '<span class="score" style="display:none;">0</span> </a> </div> </td><td><div class="articleLink"><a target=\'_blank\' href=\'/eli/x/pdf\'></a></div></td>'
+                '<td><a href="/clanci/%s/%s.html" target="_self"> <div class="icon"></div> </a></td></tr><tr><td>'
+                '<div class="official-number-and-date">%s</div></td></tr></table></div>')
+        official = (item % ("sluzbeni", "2026_12_143_1798", "Odluka o davanju suglasnosti za osnivanje Slobodne zone Luka Rijeka – Škrljevo",
+                            "sluzbeni", "2026_12_143_1798", "NN 143/2026, (1798), odluka, 11.12.2026.")
+                    + item % ("sluzbeni", "2026_11_130_1500", "Uredba", "sluzbeni", "2026_11_130_1500", "NN 130/2026, (1500), uredba, 20.11.2026.")
+                    + '<span class="page-number"><a href="/search.aspx?kategorija=1&rpp=200&str=0&qtype=3">1</a></span>')
+        treaties = item % ("medunarodni", "2026_07_5_15", "Zakon o potvrđivanju Ugovora", "medunarodni", "2026_07_5_15",
+                           "NN 5/2026, (15), međunarodni ugovori, zakon, 31.7.2026.")
+        start = "https://narodne-novine.nn.hr/search.aspx?sortiraj=1&kategorija="
+        reader = FakeReader({start + "1&godina=2026": (200, official), start + "2&godina=2026": (200, treaties)})
+        found = sources.hr_narodne_novine_range(reader, "2026-12-01", "2026-12-31")
+        rec = found["2026-12-11"][0]
+        self.assertEqual(list(found), ["2026-12-11"])
+        self.assertEqual((rec["native_id"], rec["issue"], rec["type"]), ("sluzbeni/2026_12_143_1798", "NN 143/2026", "odluka"))
+        self.assertEqual((rec["official_link"], rec["document_link"]), ("https://narodne-novine.nn.hr/clanci/sluzbeni/2026_12_143_1798.html",
+                                                                        "https://narodne-novine.nn.hr/eli/sluzbeni/2026/143/1798"))
+        treaty = sources.hr_narodne_novine_range(reader, "2026-07-01", "2026-07-31")["2026-07-31"][0]
+        self.assertEqual((treaty["gazette"], treaty["type"]), ("Narodne novine, međunarodni ugovori", "međunarodni ugovori, zakon"))
+
+    def test_peru_fills_in_the_search_form_of_the_gazette(self):
+        article = ('<article class="edicionesoficiales_articulos"> <div class="ediciones_texto"> <h4>COMERCIO EXTERIOR Y TURISMO</h4> <h5>'
+                   '<a href="https://busquedas.elperuano.pe/dispositivo/NL/%s" target="_blank">DECRETO SUPREMO N&#176; 013-2026-MINCETUR</a></h5> <p> <b>Fecha: %s </b>%s </p>'
+                   '<p>Decreto Supremo que aprueba derechos antidumping sobre aceros</p> </div> <div class="ediciones_botones"><a href="x/pdf">Descarga individual</a></div> </article>')
+
+        def search(url, form):
+            if form["cddesde"] == "01/12/2026":
+                return 200, article % ("2582737-3", "01/12/2026", "") + article % ("2582879-1", "02/12/2026", ' <strong class="extraordinaria"> Edici&#243;n Extraordinaria </strong>')
+            return 200, article % ("2590000-1", "11/12/2026", "")  # the newest issue, which the site sends when it does not understand the form
+
+        reader = FakeReader({"https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=": search})
+        found = sources.pe_peruano_range(reader, "2026-12-01", "2026-12-31")
+        self.assertEqual(reader.forms, [{"cddesde": "01/12/2026", "cdhasta": "31/12/2026"}])
+        first, second = found["2026-12-01"][0], found["2026-12-02"][0]
+        self.assertEqual((first["native_id"], first["issuing_body"], first["type"], first["title"]),
+                         ("NL/2582737-3", "COMERCIO EXTERIOR Y TURISMO", "DECRETO SUPREMO", "DECRETO SUPREMO N° 013-2026-MINCETUR"))
+        self.assertEqual((first["summary"], first["issue"], second["issue"]),
+                         ("Decreto Supremo que aprueba derechos antidumping sobre aceros", "", "Edición extraordinaria"))
+        self.assertEqual(marks(first), ["trade_measure", "materials_or_structures"])
+        with self.assertRaises(IOError):
+            sources.pe_peruano_range(reader, "2026-11-01", "2026-11-30")
+
+    def test_austria_reads_its_older_gazettes_page_by_page(self):
+        def reference(identifier, day, extra):
+            return {"Data": {"Metadaten": {"Technisch": {"ID": identifier, "Organ": "BKA (Bundeskanzleramt)"},
+                                           "Allgemein": {"DokumentUrl": "https://ogd.ris.bka.gv.at/Dokument.wxe?Dokumentnummer=" + identifier.strip()},
+                                           "Bundesrecht": dict({"Titel": "Bundesgesetz über Stahl"}, **extra(day))},
+                             "Dokumentliste": {"ContentReference": {"Urls": {"ContentUrl": [{"DataType": "Pdf", "Url": "https://ogd.ris.bka.gv.at/x.pdf"}]}}}
+                             if identifier.startswith("2003") else ""}}
+
+        def modern(day):
+            return {"Kurztitel": "146. Bundesgesetz", "BgblPdf": {"Kundmachungsdatum": day, "Bgblnummer": "146/2003", "Teil": "Teil1", "Typ": "Bundesgesetz"}}
+
+        def old(day):
+            return {"BgblAlt": {"Kundmachungsdatum": day, "Fundstelle": "92/1892", "Stueck": "33", "Typ": "Verordnung ",
+                                "Kundmachungsorgan": "Reichsgesetzblatt für die im Reichsrate vertretenen Königreiche und Länder",
+                                "AlexUrl": "http://alex.onb.ac.at/cgi-content/alex?aid=rgb&datum=18920004&seite=00000522"}}
+
+        def pages(url, form):
+            part, page = url.split("Applikation=")[1].split("&")[0], int(url.split("Seitennummer=")[1])
+            found = {("BgblPdf", 1): [reference("2003_146_1", "2003-12-30", modern)], ("BgblPdf", 2): [reference("1945_1_0", "1945-05-01", modern)],
+                     ("BgblAlt", 1): [reference("rgb1892_0092_00522 ", "1892-06-28", old)]}.get((part, page), [])
+            return 200, json.dumps({"OgdSearchResult": {"OgdDocumentResults": {"Hits": {"@pageSize": "100", "#text": "150" if part == "BgblPdf" else "1"},
+                                                                               "OgdDocumentReference": found}}})
+
+        reader = FakeReader({"https://data.bka.gv.at/ris/api/v2.6/Bundesrecht": pages})
+        what, parts = sources.at_bgbl_1945_to_2003(reader, set())
+        (first, last, by_day), = list(parts)
+        self.assertEqual((what, first, last, len(reader.log)), ("BgblPdf", "1945-05-01", "2003-12-30", 2))
+        rec = by_day["2003-12-30"][0]
+        self.assertEqual((rec["issue"], rec["section"], rec["type"], rec["document_link"]), ("146/2003", "Teil1", "Bundesgesetz", "https://ogd.ris.bka.gv.at/x.pdf"))
+        self.assertIn("materials_or_structures", marks(rec))
+        self.assertIsNone(sources.at_bgbl_1945_to_2003(reader, {"BgblPdf"}))
+        what, parts = sources.at_bgbl_1848_to_1940(reader, {"BgblPdf"})
+        rec = list(parts)[0][2]["1892-06-28"][0]
+        self.assertEqual((rec["native_id"], rec["gazette"][:17], rec["section"], rec["type"]), ("rgb1892_0092_00522", "Reichsgesetzblatt", "Stück 33", "Verordnung"))
+        self.assertTrue(rec["document_link"].startswith("http://alex.onb.ac.at/"))
+
+    def test_france_reads_every_issue_from_the_one_large_file(self):
+        def issue(day, text):
+            return ('<JO><META><META_SPEC><META_CONTENEUR><TITRE>JORF du %s</TITRE><DATE_PUBLI>%s</DATE_PUBLI></META_CONTENEUR></META_SPEC></META>'
+                    '<STRUCTURE_TXT><TM><TITRE_TM>Décrets, arrêtés, circulaires</TITRE_TM><TM><TITRE_TM>Ministère de l\'économie</TITRE_TM>'
+                    '<LIEN_TXT idtxt="%s" titretxt="Arrêté relatif aux semi-conducteurs"/></TM></TM></STRUCTURE_TXT></JO>' % (day, day, text))
+
+        archive = tar_of({
+            "jorf/global/conteneur/JORFCONT000000000001.xml": issue("1990-01-02", "JORFTEXT000000000011"),
+            "jorf/global/conteneur/JORFCONT000000000002.xml": issue("1990-01-04", "JORFTEXT000000000012"),
+            "jorf/global/conteneur/JORFCONT000000000003.xml": issue("1991-06-15", "JORFTEXT000000000013"),
+            "jorf/global/texte/version/JORFTEXT000000000011.xml": "<TEXTE_VERSION><META><NATURE>ARRETE</NATURE></META></TEXTE_VERSION>",
+            "jorf/global/article/JORFARTI000000000099.xml": "<ARTICLE/>"})
+        folder = '<a href="Freemium_jorf_global_20261108-140000.tar.gz">x</a> <a href="JORF_20261108-210452.tar.gz">y</a>'
+        reader = FakeReader({sources.JORF_FOLDER + "Freemium": (200, archive), sources.JORF_FOLDER: (200, folder)})
+        self.assertIsNone(sources.fr_jorf_large_file(reader, {"Freemium_jorf_global_20250713-140000.tar.gz"}))  # the large file is taken in once
+        what, parts = sources.fr_jorf_large_file(reader, set())
+        parts = list(parts)
+        self.assertEqual(what, "Freemium_jorf_global_20261108-140000.tar.gz")
+        self.assertEqual([(first, last, sorted(by_day)) for first, last, by_day in parts],
+                         [("1990-01-02", "1990-12-31", ["1990-01-02", "1990-01-04"]), ("1991-01-01", "1991-06-15", ["1991-06-15"])])
+        rec = parts[0][2]["1990-01-02"][0]
+        self.assertEqual((rec["type"], rec["issuing_body"], rec["issue"]), ("ARRETE", "Ministère de l'économie", "JORF du 1990-01-02"))
+
+
 class Marks(unittest.TestCase):
     def mark(self, title, region="Europe", kind=""):
         return marks({"title": title, "summary": "", "type": kind, "region": region})
@@ -431,6 +756,16 @@ class Marks(unittest.TestCase):
         self.assertEqual(self.mark("Independent Electricity System Operator", kind="Application to export electricity to the United States"),
                          ["names_the_united_states"])
         self.assertEqual(self.mark("Paperboard cups — Decision", kind="Special Import Measures Act"), ["trade_measure"])
+
+    def test_italian_russian_japanese_and_swedish_words(self):
+        self.assertEqual(self.mark("Misure per le materie prime critiche e i dazi sull'acciaio"), ["trade_measure", "materials_or_structures"])
+        self.assertEqual(self.mark("Об утверждении ставок вывозных таможенных пошлин на алюминий и о космической деятельности"),
+                         ["trade_measure", "materials_or_structures", "aerospace"])
+        self.assertIn("names_the_united_states", self.mark("О Соглашении между Правительством Российской Федерации и Правительством США"))
+        self.assertNotIn("materials_or_structures", self.mark("О Чрезвычайном и Полномочном После Российской Федерации в Германия"))
+        self.assertEqual(self.mark("半導体及び人工衛星に係る輸出貿易管理令の一部を改正する政令"), ["trade_measure", "materials_or_structures", "aerospace"])
+        self.assertEqual(self.mark("Förordning om exportkontroll av halvledare och rymdverksamhet"), ["trade_measure", "materials_or_structures", "aerospace"])
+        self.assertNotIn("aerospace", self.mark("Förordning om urbant avloppsvatten"))
 
     def test_german_and_french_words(self):
         self.assertEqual(self.mark("Verordnung über Halbleiter und Raumfahrt"), ["materials_or_structures", "aerospace"])
@@ -709,6 +1044,145 @@ class Collecting(unittest.TestCase):
         for bad in ("2026-13-40", "20261120", "2026-11-20; rm -rf /"):
             with self.assertRaises((SystemExit, ValueError)):
                 collect.parse_days(bad)
+
+    def test_the_plan_may_name_another_oldest_month_for_one_source(self):
+        asked = {"old": [], "young": []}
+        self.use(old=lambda reader, day: asked["old"].append(day) or [], young=lambda reader, day: asked["young"].append(day) or [])
+        path = os.path.join(self.out, "plan.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("oldest=2026-11\noldest.old=2026-09\n")
+        collect.main(["--backfill", "--plan", path, "--out", self.out])
+        self.assertEqual(min(asked["old"])[:7], "2026-09")
+        self.assertEqual(min(asked["young"])[:7], "2026-11")
+
+    def test_a_large_file_is_taken_in_once_and_fills_every_date_of_its_span(self):
+        calls = []
+
+        def large_file(reader, done):
+            calls.append(set(done))
+            if "everything.tar.gz" in done:
+                return None
+            reader.log.append({"url": "https://example.gov/everything.tar.gz", "status": 200, "bytes": 5, "sha256": "x", "fetched_at": "t"})
+            return "everything.tar.gz", iter([("2025-12-30", "2025-12-31", {"2025-12-30": [core.record(source="filed", title="Steel", issue_date="2025-12-30")]}),
+                                              ("2026-01-01", "2026-01-03", {"2026-01-02": [core.record(source="filed", title="A", issue_date="2026-01-02"),
+                                                                                           core.record(source="filed", title="B", issue_date="2026-01-02")]})])
+
+        def daily(reader, day):
+            raise core.NotAvailable("the folder holds daily files from 2026-11-08 onwards")
+
+        self.use(filed=daily)
+        saved = dict(collect.BULK)
+        collect.BULK["filed"] = (large_file,)
+        try:
+            reader = FakeReader({})
+            box = collect.open_month(self.out, "filed", "2026-01")
+            box.record("2026-01-02", {"status": "not available", "note": "too old for the daily files", "records": None, "requests": []})
+            box.save()
+            collect.bulk_fill("filed", self.out, reader)
+            collect.bulk_fill("filed", self.out, reader)
+        finally:
+            collect.BULK.clear()
+            collect.BULK.update(saved)
+        self.assertEqual(calls, [set(), {"everything.tar.gz"}])
+        january = self.manifest("filed", "2026-01")["days"]
+        self.assertEqual({day: entry["status"] for day, entry in january.items()},
+                         {"2026-01-01": "no items found", "2026-01-02": "collected", "2026-01-03": "no items found"})
+        self.assertEqual((january["2026-01-02"]["items"], january["2026-01-02"]["requests"]),
+                         (2, [{"taken_in_from": "everything.tar.gz", "described_in": "bulk.json"}]))
+        self.assertEqual(self.manifest("filed", "2025-12")["days"]["2025-12-30"]["marked"], 1)
+        self.assertEqual(sorted(self.manifest("filed", "2025-12")["days"]), ["2025-12-30", "2025-12-31"])
+        with open(os.path.join(self.out, "filed", "bulk.json"), encoding="utf-8") as handle:
+            taken, = json.load(handle)
+        self.assertEqual((taken["what"], taken["first"], taken["last"], taken["dates_with_an_issue"], taken["records"]),
+                         ("everything.tar.gz", "2025-12-30", "2026-01-03", 2, 3))
+        self.assertEqual(taken["requests"][0]["url"], "https://example.gov/everything.tar.gz")
+        self.assertEqual(index.check(index.load(self.out))[2], [])
+
+    def test_a_large_file_that_cannot_be_read_is_tried_again_on_the_next_run(self):
+        def broken(reader, done):
+            raise IOError("the service answered with status 503")
+
+        self.use(filed=lambda reader, day: [])
+        saved = dict(collect.BULK)
+        collect.BULK["filed"] = (broken,)
+        try:
+            collect.bulk_fill("filed", self.out, FakeReader({}))
+        finally:
+            collect.BULK.clear()
+            collect.BULK.update(saved)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "filed", "bulk.json")))
+
+    def test_a_date_of_a_service_that_lists_acts_late_is_asked_again_until_it_has_settled(self):
+        listed = {"2026-10-30": ["Early act"]}
+        asked = []
+
+        def late(reader, day):
+            asked.append(day)
+            return [core.record(source="late", title=title, issue_date=day) for title in listed.get(day, [])]
+
+        self.use(late=late)
+        saved, clock = dict(collect.DAYS_TO_SETTLE), store.now
+        collect.DAYS_TO_SETTLE["late"] = 10
+        try:
+            reader = FakeReader({})
+            store.now = lambda: "2026-11-04T06:00:00Z"
+            collect.backfill("late", self.out, reader, "2026-10", "2026-11-03")
+            self.assertEqual(self.manifest("late", "2026-10")["days"]["2026-10-30"]["items"], 1)
+            del asked[:]
+            listed["2026-10-30"].append("An act that the service listed a week later")
+            listed["2026-10-20"] = ["An act that would have been listed after its date had settled"]
+            store.now = lambda: "2026-11-11T06:00:00Z"  # a week later
+            collect.backfill("late", self.out, reader, "2026-10", "2026-11-10")
+            # Dates up to October 25 were asked for ten days or more after they passed. The later dates are asked for again.
+            self.assertEqual(min(asked), "2026-10-26")
+            days = self.manifest("late", "2026-10")["days"]
+            self.assertEqual((days["2026-10-30"]["items"], days["2026-10-20"]["status"]), (2, "no items found"))
+            self.assertIn("settled_at", days["2026-10-28"])       # asked for again on November 11, which is after November 7
+            self.assertNotIn("settled_at", days["2026-10-20"])    # it had settled the first time, so nothing is added
+            del asked[:]
+            store.now = lambda: "2026-11-12T06:00:00Z"
+            collect.backfill("late", self.out, reader, "2026-10", "2026-11-11")
+            self.assertEqual(min(asked), "2026-11-02")  # November 1 settles on November 11, and it was asked for on that day
+        finally:
+            store.now = clock
+            collect.DAYS_TO_SETTLE.clear()
+            collect.DAYS_TO_SETTLE.update(saved)
+
+    def test_dates_that_an_older_reader_finished_wrongly_are_asked_for_once_more(self):
+        answers = {}
+        asked = []
+
+        def reader_of_today(reader, day):
+            asked.append(day)
+            return [core.record(source="fixed", title=title, issue_date=day) for title in answers.get(day, [])]
+
+        self.use(fixed=reader_of_today)
+        box = collect.open_month(self.out, "fixed", "2026-10")
+        for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
+            box.record(day, {"status": "no items found", "note": "", "records": None, "requests": [], "collector_version": "0.3.0"})
+        box.save()
+        answers["2026-10-02"] = ["A note that the older reader could not read"]
+        saved = dict(collect.ASK_AGAIN_BEFORE)
+        collect.ASK_AGAIN_BEFORE["fixed"] = ("2026-10-02", core.VERSION)
+        try:
+            collect.backfill("fixed", self.out, FakeReader({}), "2026-10", "2026-10-03")
+            self.assertEqual(asked, ["2026-10-01", "2026-10-02"])
+            days = self.manifest("fixed", "2026-10")["days"]
+            self.assertEqual((days["2026-10-01"]["asked_again_with"], days["2026-10-02"]["status"], days["2026-10-03"]["collector_version"]),
+                             (core.VERSION, "collected", "0.3.0"))
+            del asked[:]
+            collect.backfill("fixed", self.out, FakeReader({}), "2026-10", "2026-10-03")
+            self.assertEqual(asked, [])  # once is enough
+        finally:
+            collect.ASK_AGAIN_BEFORE.clear()
+            collect.ASK_AGAIN_BEFORE.update(saved)
+
+    def test_every_source_is_listed_once_with_what_the_walk_needs(self):
+        self.assertEqual(len(collect.SOURCES), 27)
+        for name in list(collect.RANGES) + list(collect.BULK) + list(collect.DAYS_TO_SETTLE) + list(collect.ASK_AGAIN_BEFORE) \
+                + list(collect.EMPTY_MONTHS_THAT_END_THE_WALK_FOR):
+            self.assertIn(name, collect.SOURCES)
+        self.assertEqual(len({reader for reader, government, gazette in collect.SOURCES.values()}), 27)
 
 
 if __name__ == "__main__":

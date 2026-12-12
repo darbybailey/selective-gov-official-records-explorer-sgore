@@ -19,15 +19,17 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from .core import Busy, NotAvailable, Reader, Refused, now
+from .core import VERSION, Busy, NotAvailable, Reader, Refused, now, version_number
 from .select import marks
-from .sources import COLLECT_AGAIN_BY_RANGE_FROM, RANGES, SOURCES
+from .sources import (ASK_AGAIN_BEFORE, BULK, COLLECT_AGAIN_BY_RANGE_FROM, DAYS_TO_SETTLE, EMPTY_MONTHS_THAT_END_THE_WALK_FOR,
+                      RANGES, SOURCES)
 from .store import Month
 
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MONTH = re.compile(r"^\d{4}-\d{2}$")
 DEFAULT_OLDEST = "2021-01"
-EMPTY_MONTHS_THAT_END_THE_WALK = 6
+EMPTY_MONTHS_THAT_END_THE_WALK = 6           # for a source that is asked date by date
+EMPTY_MONTHS_THAT_END_THE_WALK_BY_RANGE = 120  # a source asked once for a whole month or year can look across long gaps
 FAILURES_IN_A_ROW_THAT_END_A_RUN = 8
 
 
@@ -148,13 +150,85 @@ def ask_for_range(name, first, last, reader):
     return block
 
 
+def needs_asking(name, box, day):
+    """Whether a date still has to be asked for: it is not finished, or it was finished too early or by an older reader."""
+    if not box.is_finished(day):
+        return True
+    if not box.is_settled(day, DAYS_TO_SETTLE.get(name, 0)):
+        return True  # the service lists some acts late, and this date was last asked for before that time had passed
+    until, version = ASK_AGAIN_BEFORE.get(name, ("", ""))
+    return bool(until) and day <= until and version_number(box.version(day)) < version_number(version)
+
+
+def months_from(first, last):
+    """Every month (YYYY-MM) from the month of the first date to the month of the last date."""
+    months, month = [], last[:7]
+    while month >= first[:7]:
+        months.append(month)
+        month = month_before(month)
+    return months[::-1]
+
+
+def bulk_fill(name, out, reader, hook=""):
+    """Take in what an official service offers as one large file or one long list, in place of an answer for each date.
+
+    What was taken in is written down in data/<source>/bulk.json, and is not taken in a second time.
+    """
+    path = os.path.join(out, name, "bulk.json")
+    done = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            done = json.load(handle)
+    for fill in BULK.get(name, ()):
+        reader.log = []
+        try:
+            answer = fill(reader, {entry["what"] for entry in done})
+            if not answer:
+                continue
+            what, parts = answer
+            taken = {"what": what, "first": "", "last": "", "dates_with_an_issue": 0, "records": 0}
+            for first, last, by_day in parts:
+                for month in months_from(first, last):
+                    box = open_month(out, name, month)
+                    for day in days_of(month, last):
+                        if day < first:
+                            continue
+                        found = by_day.get(day) or []
+                        for rec in found:
+                            rec["marks"] = marks(rec)
+                        box.record(day, {"status": "collected" if found else "no items found", "note": "", "records": found or None,
+                                         "requests": [{"taken_in_from": what, "described_in": "bulk.json"}]})
+                        taken["dates_with_an_issue"] += 1 if found else 0
+                        taken["records"] += len(found)
+                    if box.save():
+                        run_hook(hook, name)
+                taken["first"] = min(filter(None, [taken["first"], first]))
+                taken["last"] = max(taken["last"], last)
+            taken.update(collected_at=now(), collector_version=VERSION, requests=list(reader.log))
+            done.append(taken)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(done, handle, ensure_ascii=False, indent=1, sort_keys=True)
+                handle.write("\n")
+            print("%s: took in %s, which holds %s records on %s dates from %s to %s." % (
+                name, what, format(taken["records"], ","), format(taken["dates_with_an_issue"], ","), taken["first"], taken["last"]), flush=True)
+        except Exception as error:  # what could not be taken in now is tried again on the next run
+            print("%s: could not take in the large file or long list (%s: %s). The next run tries again." % (
+                name, type(error).__name__, str(error)[:300]), flush=True)
+        reader.log = []
+    run_hook(hook, name)
+
+
 def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
     """Walk back month by month from last_day to the month named oldest. Returns the reason the walk ended."""
     month, empty_months, failures, block = last_day[:7], 0, 0, None
+    patience = EMPTY_MONTHS_THAT_END_THE_WALK_FOR.get(
+        name, EMPTY_MONTHS_THAT_END_THE_WALK_BY_RANGE if name in RANGES else EMPTY_MONTHS_THAT_END_THE_WALK)
+    today = (date.fromisoformat(last_day) + timedelta(days=1)).isoformat()
     while month >= oldest:
         box = open_month(out, name, month)
         days = days_of(month, last_day)
-        todo = unfinished = [day for day in days if not box.is_finished(day)]
+        todo = unfinished = [day for day in days if needs_asking(name, box, day)]
         if name in RANGES and month >= COLLECT_AGAIN_BY_RANGE_FROM.get(name, "9999") and not box.manifest.get("range_requests"):
             todo = list(days)  # this month was collected date by date, and the range may hold more
         worked = bool(todo)
@@ -176,6 +250,7 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
                 for day in todo:
                     records = block["by_day"].get(day, [])
                     box.record(day, {"status": "collected" if records else "no items found", "note": "", "records": records, "requests": []})
+                    box.settle(day, DAYS_TO_SETTLE.get(name, 0), today)
                 asked = {"first": first, "last": last, "collected_at": block["collected_at"], "requests": block["requests"]}
                 if asked not in box.manifest.setdefault("range_requests", []):
                     box.manifest["range_requests"].append(asked)
@@ -188,6 +263,8 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
                 return "the time for this run was used up in %s" % month
             failed_before = box.status(day) == "failed"
             box.record(day, attempt(name, day, reader))
+            if box.is_finished(day):
+                box.settle(day, DAYS_TO_SETTLE.get(name, 0), today)
             if box.status(day) == "postponed":
                 if box.save():
                     run_hook(hook, name)
@@ -213,7 +290,7 @@ def backfill(name, out, reader, oldest, last_day, deadline=None, hook=""):
             return "the service does not offer %s or anything older" % month
         if all(box.is_finished(day) for day in days):
             empty_months = 0 if "collected" in statuses else empty_months + 1
-            if empty_months >= EMPTY_MONTHS_THAT_END_THE_WALK:
+            if empty_months >= patience:
                 return "%d months in a row had no issue, ending with %s, so the walk back stops there" % (empty_months, month)
         month = month_before(month)
     return "every month back to %s is finished" % oldest
@@ -257,16 +334,20 @@ def main(argv=None):
         print("Nothing was asked for. Use --dates, --from and --to, --recent or --backfill.")
         return 0
 
-    oldest = args.oldest or read_plan(args.plan).get("oldest") or DEFAULT_OLDEST
-    if not MONTH.match(oldest):
-        raise SystemExit("not a month in the form YYYY-MM: %r" % oldest)
+    plan = read_plan(args.plan)
     deadline = time.time() + args.minutes * 60 if args.minutes else None
     os.makedirs(args.out, exist_ok=True)
     reader = Reader(delay=args.delay)
     for name in names:
+        # The plan may name an older or a younger month for one source, on a line such as oldest.pl_journals=1918-01.
+        oldest = args.oldest or plan.get("oldest." + name) or plan.get("oldest") or DEFAULT_OLDEST
+        if not MONTH.match(oldest):
+            raise SystemExit("not a month in the form YYYY-MM: %r" % oldest)
         if days:
             collect_days(name, days, args.out, reader, args.after_each_month)
         if args.backfill:
+            if name in BULK:
+                bulk_fill(name, args.out, reader, args.after_each_month)
             reason = backfill(name, args.out, reader, oldest, last_day, deadline, args.after_each_month)
             print("%s: %s." % (name, reason), flush=True)
     return 0

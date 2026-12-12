@@ -2,5 +2,24 @@
 #
 # Each source walks back month by month from yesterday, newest first, and stops at the month named here.
 # A source also stops earlier by itself when its official service has nothing older.
+# A line such as oldest.pl_journals=1918-01 names another month for one source.
 # On a branch whose name starts with claude/, changing this file starts a run on GitHub.
 oldest=1950-01
+
+# Sources whose official service holds years before 1950.
+oldest.mx_dof=1917-01
+oldest.pl_journals=1918-01
+oldest.ch_fedlex=1848-01
+oldest.lu_legilux=1800-01
+oldest.it_gazzetta=1861-01
+oldest.se_sfs=1800-01
+oldest.jp_laws=1868-01
+oldest.ke_gazette=1899-01
+
+# Sources whose official service starts later. Naming the start saves questions that cannot have an answer.
+oldest.de_bgbl=2023-01
+oldest.ru_pravo=2011-01
+oldest.hr_narodne_novine=1990-01
+oldest.lv_vestnesis=1993-01
+oldest.pe_peruano=1990-01
+oldest.za_gov_documents=1990-01

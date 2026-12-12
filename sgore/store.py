@@ -12,6 +12,7 @@ import gzip
 import io
 import json
 import os
+from datetime import date, timedelta
 
 from .core import VERSION, now, sha256
 
@@ -75,6 +76,7 @@ class Month:
             name = day + ".jsonl.gz"
             path = os.path.join(self.folder, name)
             if earlier and earlier.get("status") == "collected" and earlier.get("content_sha256") == sha256(content) and os.path.exists(path):
+                self._asked_again(earlier, stamp)
                 return  # the issue reads the same as in the earlier collection, so nothing is rewritten
             packed = pack(content)
             os.makedirs(self.folder, exist_ok=True)
@@ -97,10 +99,39 @@ class Month:
         if attempt["status"] == "failed":
             attempt["attempts"] = (earlier.get("attempts", 1) + 1) if earlier and earlier.get("status") == "failed" else 1
         elif earlier and (earlier.get("status"), earlier.get("note")) == (attempt["status"], attempt.get("note")):
+            self._asked_again(earlier, stamp)
             return  # the same outcome as before, so the earlier entry stands
         attempt["requests"] = outcome.get("requests") or []
         self.days[day] = attempt
         self.changed = True
+
+    def _asked_again(self, entry, stamp):
+        """Note that a newer version of the collector asked again and found the same."""
+        if stamp["collector_version"] not in (entry.get("collector_version"), entry.get("asked_again_with")):
+            entry["asked_again_with"] = stamp["collector_version"]
+            self.changed = True
+
+    def version(self, day):
+        """The newest version of the collector that asked for this date."""
+        entry = self.days.get(day) or {}
+        return entry.get("asked_again_with") or entry.get("collector_version") or ""
+
+    def is_settled(self, day, days_to_settle):
+        """Some services list an act days or weeks after its date. A date is settled once it was asked for
+        after that time had passed, so that acts listed late are not missed."""
+        entry = self.days.get(day)
+        if not days_to_settle or not entry or entry.get("settled_at"):
+            return True
+        settles_on = (date.fromisoformat(day) + timedelta(days=days_to_settle)).isoformat()
+        return entry.get("collected_at", "")[:10] >= settles_on
+
+    def settle(self, day, days_to_settle, today):
+        """Write down that this date was asked for after its time to settle had passed."""
+        entry = self.days.get(day)
+        settles_on = (date.fromisoformat(day) + timedelta(days=days_to_settle)).isoformat()
+        if entry and days_to_settle and today >= settles_on and not entry.get("settled_at") and entry.get("collected_at", "")[:10] < settles_on:
+            entry["settled_at"] = now()
+            self.changed = True
 
     def records(self, day):
         entry = self.days.get(day) or {}

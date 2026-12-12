@@ -198,7 +198,7 @@ class Reader:
         problem, attempt, turned_away = "", 0, 0
         while attempt <= self.retries:
             try:
-                status, body = self._open(url, headers, form)
+                status, body = self._open(url, headers, form) if form else self._open(url, headers)
             except Exception as error:
                 # The site did not answer. Ask it half as often from now on, in case it is turning the collector away.
                 problem = "%s: %s" % (type(error).__name__, error)

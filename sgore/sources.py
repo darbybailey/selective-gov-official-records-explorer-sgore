@@ -8,8 +8,11 @@ import csv
 import html
 import io
 import json
+import os
 import re
+import sys
 import tarfile
+import tempfile
 import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
@@ -19,6 +22,8 @@ from .core import NotAvailable, clean, decode, record
 
 US, EUROPE, CANADA_MEXICO, SOUTH_AMERICA, OCEANIA = "United States", "Europe", "Canada and Mexico", "South America", "Oceania"
 MIDDLE_EAST, EAST_ASIA = "Middle East and North Africa", "East Asia"
+AFRICA, RUSSIA_AND_CENTRAL_ASIA, SOUTHEAST_ASIA = "Sub-Saharan Africa", "Russia and Central Asia", "Southeast Asia"
+A_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _list(value):
@@ -37,6 +42,18 @@ def _text(value):
 def _answered(status):
     if status != 200:
         raise IOError("the service answered with status %d" % status)
+
+
+def _plain(markup):
+    """A piece of a page as one line of plain text, without its tags."""
+    return clean(html.unescape(re.sub(r"<[^>]+>", " ", markup or "")))
+
+
+def _inside(day, first, last):
+    """Check that a date that a service gave lies inside the range that was asked for. Some services ignore a
+    range that they do not understand and answer with their newest items, which must not be filed under other dates."""
+    if not (A_DATE.match(day or "") and first <= day <= last):
+        raise IOError("an item in the answer has the date %r, which is not inside the range that was asked for" % day)
 
 
 class Anchors(HTMLParser):
@@ -178,6 +195,12 @@ def ca_gazette(reader, day):
 
 # ---------------------------------------------------------------- Mexico: Diario Oficial de la Federación
 
+# Issues before 1999 are kept as pictures of the printed pages. Their index names each note beside a link to its picture.
+MX_PICTURED_NOTE = re.compile(
+    r'href="(nota_to_imagen_fs\.php\?codnota=(\d+)&(?:amp;)?fecha=(\d\d/\d\d/\d{4})&(?:amp;)?cod_diario=\d+)"[^>]*>'
+    r'(?:(?!nota_to_imagen_fs).){0,600}?<p class="enlaces">(.*?)</p>', re.DOTALL)
+
+
 def mx_dof(reader, day):
     year, month, date_of_month = day.split("-")
     shown_date = "%s/%s/%s" % (date_of_month, month, year)
@@ -189,19 +212,37 @@ def mx_dof(reader, day):
         if status != 200:
             continue
         answered += 1
-        for href, text, heading in anchors(decode(body)):
+        page, in_text, bodies = decode(body), 0, {}
+        for href, text, heading in anchors(page):
+            pictured = re.search(r"nota_to_imagen_fs\.php\?codnota=(\d+)", href)
+            if pictured:
+                bodies[pictured.group(1)] = heading
             if "nota_detalle.php" not in href or not text:
                 continue
             link = urllib.parse.urljoin(index, href)
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)
             note = query.get("codigo", [""])[0]
             # The page shows another date when the date asked for has no issue, so the date in each link is checked.
-            if not note or note in seen or query.get("fecha", [""])[0] != shown_date:
+            if not note or query.get("fecha", [""])[0] != shown_date:
+                continue
+            in_text += 1
+            if note in seen:
                 continue
             seen.add(note)
             found.append(record(
                 source="mx_dof", government="Mexico", region=CANADA_MEXICO, gazette="Diario Oficial de la Federación",
                 issue_date=day, issue=edition, issuing_body=heading, native_id=note, title=text, official_link=link))
+        if in_text:
+            continue  # from 1999 each note is offered as text, and the pictures on the page show the same notes
+        for href, note, note_date, text in MX_PICTURED_NOTE.findall(page):
+            title = _plain(text)
+            if note in seen or note_date != shown_date or not title:
+                continue
+            seen.add(note)
+            found.append(record(
+                source="mx_dof", government="Mexico", region=CANADA_MEXICO, gazette="Diario Oficial de la Federación",
+                issue_date=day, issue=edition, issuing_body=bodies.get(note, ""), type="Picture of the printed page", native_id=note,
+                title=title, official_link=urllib.parse.urljoin(index, html.unescape(href))))
     if not answered:
         raise IOError("none of the index pages answered")
     return found
@@ -403,51 +444,107 @@ def es_boe(reader, day):
 
 # ---------------------------------------------------------------- France: Journal officiel de la République française
 
-def _jorf_walk(node, path, texts, issue, day, found, seen):
+def _jorf_items(node, path, found, seen):
+    """The items of one issue in their order: (the headings above the item, its identifier, its title)."""
     for child in node:
         if child.tag == "TM":
-            _jorf_walk(child, path + [clean(child.findtext("TITRE_TM"))], texts, issue, day, found, seen)
+            _jorf_items(child, path + [clean(child.findtext("TITRE_TM"))], found, seen)
         elif child.tag == "LIEN_TXT" and child.get("idtxt") and child.get("idtxt") not in seen:
-            identifier = child.get("idtxt")
-            seen.add(identifier)
-            headings = [title for title in path if title and not title.lower().startswith("journal officiel")]
-            issuing_body = headings[-1] if len(headings) > 1 else ""
-            section = " / ".join(headings[:-1] if issuing_body else headings)
-            nature, eli = texts.get(identifier, ("", ""))
-            found.append(record(
-                source="fr_jorf", government="France", region=EUROPE, gazette="Journal officiel de la République française",
-                issue_date=day, issue=issue, section=section, issuing_body=issuing_body, type=nature, native_id=identifier,
-                title=child.get("titretxt"), official_link="https://www.legifrance.gouv.fr/jorf/id/" + identifier,
-                document_link=eli))
+            seen.add(child.get("idtxt"))
+            found.append((tuple(path), child.get("idtxt"), child.get("titretxt") or ""))
+
+
+def _jorf_record(day, issue, path, identifier, title, texts):
+    headings = [heading for heading in path if heading and not heading.lower().startswith("journal officiel")]
+    issuing_body = headings[-1] if len(headings) > 1 else ""
+    section = " / ".join(headings[:-1] if issuing_body else headings)
+    nature, eli = texts.get(identifier, ("", ""))
+    return record(
+        source="fr_jorf", government="France", region=EUROPE, gazette="Journal officiel de la République française",
+        issue_date=day, issue=issue, section=section, issuing_body=issuing_body, type=nature, native_id=identifier,
+        title=title, official_link="https://www.legifrance.gouv.fr/jorf/id/" + identifier, document_link=eli)
+
+
+def _jorf_read(tar):
+    """Read an archive of the French open data folder.
+
+    Returns the issues as (date, name of the issue, items) and, for each text, its kind and its permanent address.
+    """
+    issues, texts = [], {}
+    for number, member in enumerate(tar):
+        if number % 2000 == 0:
+            tar.members = []  # the large archive holds millions of files, and their descriptions are not needed again
+        name = member.name.rsplit("/", 1)[-1]
+        if not member.isfile() or not name.endswith(".xml"):
+            continue
+        if name.startswith("JORFCONT"):
+            root = ET.fromstring(tar.extractfile(member).read())
+            items, structure = [], root.find("STRUCTURE_TXT")
+            if structure is not None:
+                _jorf_items(structure, [], items, set())
+            issues.append((clean(root.findtext(".//META_CONTENEUR/DATE_PUBLI")), clean(root.findtext(".//META_CONTENEUR/TITRE")), items))
+        elif name.startswith("JORFTEXT"):
+            head = decode(tar.extractfile(member).read(4000))
+            nature = re.search(r"<NATURE>([^<]*)</NATURE>", head)
+            eli = re.search(r"<ID_ELI>([^<]*)</ID_ELI>", head)
+            known = texts.get(name[:-4], ("", ""))
+            texts[name[:-4]] = (known[0] or sys.intern(nature.group(1) if nature else ""), known[1] or (eli.group(1) if eli else ""))
+    return issues, texts
+
+
+def _jorf_day(day, issues, texts):
+    """The records of one date, from every issue of that date."""
+    found, seen = [], set()
+    for issue_day, issue, items in issues:
+        if issue_day != day:
+            continue
+        for path, identifier, title in items:
+            if identifier not in seen:
+                seen.add(identifier)
+                found.append(_jorf_record(day, issue, path, identifier, title, texts))
+    return found
 
 
 def jorf_records(archive, day):
     """Read one file of the French open data folder and return the items of the issue of that day."""
-    issues, texts = [], {}
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as tar:
-        for member in tar:
-            name = member.name.rsplit("/", 1)[-1]
-            if not member.isfile() or not name.endswith(".xml"):
-                continue
-            if name.startswith("JORFCONT"):
-                issues.append(ET.fromstring(tar.extractfile(member).read()))
-            elif name.startswith("JORFTEXT") and name[:-4] not in texts:
-                head = decode(tar.extractfile(member).read(4000))
-                nature = re.search(r"<NATURE>([^<]*)</NATURE>", head)
-                eli = re.search(r"<ID_ELI>([^<]*)</ID_ELI>", head)
-                texts[name[:-4]] = (nature.group(1) if nature else "", eli.group(1) if eli else "")
-    found, seen = [], set()
-    for root in issues:
-        if clean(root.findtext(".//META_CONTENEUR/DATE_PUBLI")) != day:
-            continue
-        structure = root.find("STRUCTURE_TXT")
-        if structure is not None:
-            _jorf_walk(structure, [], texts, clean(root.findtext(".//META_CONTENEUR/TITRE")), day, found, seen)
-    return found
+        issues, texts = _jorf_read(tar)
+    return _jorf_day(day, issues, texts)
+
+
+JORF_FOLDER = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+
+
+def fr_jorf_large_file(reader, done):
+    """The folder holds one large file with every issue since 1990, and daily files after it. The large file is taken in once."""
+    status, body = reader.get(JORF_FOLDER, reuse=True)
+    _answered(status)
+    names = sorted(set(re.findall(r'href="(Freemium_jorf_global_\d{8}-\d+\.tar\.gz)"', decode(body))))
+    if not names or done:
+        return None
+    return names[-1], _jorf_large_file_parts(reader, JORF_FOLDER + names[-1])
+
+
+def _jorf_large_file_parts(reader, address):
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "jorf.tar.gz")
+        reader.download(address, path)
+        with tarfile.open(path, mode="r|*") as tar:
+            issues, texts = _jorf_read(tar)
+    today = date.today().isoformat()
+    by_year = {}
+    for issue in issues:
+        if A_DATE.match(issue[0]) and "1800-01-01" <= issue[0] <= today:
+            by_year.setdefault(issue[0][:4], []).append(issue)
+    days = sorted(issue[0] for year in by_year.values() for issue in year)
+    for year in sorted(by_year):
+        in_year = sorted(by_year[year], key=lambda issue: (issue[0], issue[1]))
+        yield (max(year + "-01-01", days[0]), min(year + "-12-31", days[-1]),
+               {day: _jorf_day(day, in_year, texts) for day in sorted({issue[0] for issue in in_year})})
 
 
 def fr_jorf(reader, day):
-    folder = "https://echanges.dila.gouv.fr/OPENDATA/JORF/"
+    folder = JORF_FOLDER
     status, body = reader.get(folder, reuse=True)
     _answered(status)
     listing, stamp = decode(body), day.replace("-", "")
@@ -789,6 +886,557 @@ def tr_resmi_gazete(reader, day):
     return found
 
 
+# ---------------------------------------------------------------- Austria: the law gazettes from 1848 to 2003
+
+# The gazette since 2004 is asked for by date (at_bgbl above). The two older parts of Austria's legal information
+# system cannot be asked for by date. Each is one long list, newest first, which is read once from end to end:
+# BgblPdf holds the Bundesgesetzblatt from 1945 to 2003, and BgblAlt holds the state law gazettes from 1848 to 1940.
+
+def _ris_older_record(reference, part_name):
+    data = reference.get("Data") or {}
+    meta = data.get("Metadaten") or {}
+    technical, federal = meta.get("Technisch") or {}, meta.get("Bundesrecht") or {}
+    part = federal.get(part_name) or {}
+    day, identifier = clean(part.get("Kundmachungsdatum")), clean(technical.get("ID"))
+    if not identifier or not A_DATE.match(day):
+        return None
+    documents = data.get("Dokumentliste") or {}
+    addresses = [url for content in _list(documents.get("ContentReference") if isinstance(documents, dict) else None)
+                 for url in _list((content.get("Urls") or {}).get("ContentUrl"))]
+    pdf = next((url.get("Url") for url in addresses if url.get("DataType") == "Pdf"), "")
+    return record(
+        source="at_bgbl", government="Austria", region=EUROPE,
+        gazette=clean(part.get("Kundmachungsorgan")) or "Bundesgesetzblatt für die Republik Österreich",
+        issue_date=day, issue=part.get("Bgblnummer") or part.get("Fundstelle"),
+        section=part.get("Teil") or ("Stück %s" % clean(part.get("Stueck")) if part.get("Stueck") else ""),
+        issuing_body=_text(technical.get("Organ")), type=part.get("Typ"), native_id=identifier,
+        title=federal.get("Titel") or federal.get("Kurztitel"), summary=federal.get("Kurztitel") if federal.get("Titel") else "",
+        official_link=(meta.get("Allgemein") or {}).get("DokumentUrl"), document_link=pdf or part.get("AlexUrl"))
+
+
+def _ris_whole_list(reader, part_name):
+    """Every document of one older part, page by page, as one piece: (first date, last date, {date: records})."""
+    base = "https://data.bka.gv.at/ris/api/v2.6/Bundesrecht?Applikation=%s&DokumenteProSeite=OneHundred&Seitennummer=" % part_name
+    by_day, seen, page, pages = {}, set(), 1, 1
+    while page <= pages and page <= 900:
+        status, body = reader.get(base + str(page))
+        _answered(status)
+        result = json.loads(body).get("OgdSearchResult") or {}
+        if result.get("Error"):
+            raise IOError("the service answered with an error: %s" % clean((result["Error"] or {}).get("Message"))[:200])
+        results = result.get("OgdDocumentResults") or {}
+        hits = results.get("Hits") or {}
+        pages = -(-int(hits.get("#text") or 0) // int(hits.get("@pageSize") or 100))
+        for reference in _list(results.get("OgdDocumentReference")):
+            rec = _ris_older_record(reference, part_name)
+            if rec and rec["native_id"] not in seen:
+                seen.add(rec["native_id"])
+                by_day.setdefault(rec["issue_date"], []).append(rec)
+        page += 1
+    if by_day:
+        yield min(by_day), max(by_day), by_day
+
+
+def at_bgbl_1945_to_2003(reader, done):
+    return None if "BgblPdf" in done else ("BgblPdf", _ris_whole_list(reader, "BgblPdf"))
+
+
+def at_bgbl_1848_to_1940(reader, done):
+    return None if "BgblAlt" in done else ("BgblAlt", _ris_whole_list(reader, "BgblAlt"))
+
+
+# ---------------------------------------------------------------- Italy: Gazzetta Ufficiale, Serie Generale
+
+IT_SITE = "https://www.gazzettaufficiale.it"
+IT_ISSUE = re.compile(r"caricaDettaglio\?dataPubblicazioneGazzetta=(\d{4}-\d{2}-\d{2})&(?:amp;)?numeroGazzetta=(\d+)")
+# The contents page of an issue names a heading, then the body that issued the acts, then each act.
+IT_PART = re.compile(
+    r'<span class="(rubrica|emettitore)">(.*?)</span>'
+    r'|<span class="risultato">\s*<a href="([^"]+)">\s*<span class="data">(.*?)</span>\s*</a>\s*<a href="[^"]+">(.*?)<span class="riferimento">',
+    re.DOTALL)
+
+
+def it_gazzetta(reader, day):
+    # The list of the issues of a year gives the number of the issue of each date. One run asks for it once.
+    status, body = reader.get("%s/ricercaArchivioCompleto/serie_generale/%s" % (IT_SITE, day[:4]), reuse=True)
+    if status == 404:
+        return []
+    _answered(status)
+    numbers = sorted({number for issue_day, number in IT_ISSUE.findall(decode(body)) if issue_day == day}, key=int)
+    found, seen = [], set()
+    for number in numbers:
+        status, body = reader.get("%s/gazzetta/serie_generale/caricaDettaglio?dataPubblicazioneGazzetta=%s&numeroGazzetta=%s"
+                                  % (IT_SITE, day, number))
+        _answered(status)
+        section = issuing_body = ""
+        for kind, heading, href, act, title in IT_PART.findall(decode(body)):
+            if kind == "rubrica":
+                section, issuing_body = _plain(heading), ""
+            elif kind == "emettitore":
+                issuing_body = _plain(heading)
+            else:
+                code = re.search(r"codiceRedazionale=([0-9A-Za-z]+)", html.unescape(href))
+                if not code or code.group(1) in seen:
+                    continue
+                seen.add(code.group(1))
+                named = _plain(act)  # such as: DECRETO-LEGGE 13 novembre 2026, n. 207
+                kind_of_act = re.match(r"[^\d]*", named).group(0).strip(" ,")
+                found.append(record(
+                    source="it_gazzetta", government="Italy", region=EUROPE, gazette="Gazzetta Ufficiale della Repubblica Italiana, Serie Generale",
+                    issue_date=day, issue="n. %s" % number, section=section, issuing_body=issuing_body, type=kind_of_act or named,
+                    native_id=code.group(1), title=re.sub(r"\s*\(%s\)\s*$" % re.escape(code.group(1)), "", _plain(title)), summary=named,
+                    official_link="%s/eli/id/%s/%s/%s/%s/sg" % (IT_SITE, day[:4], day[5:7], day[8:], code.group(1))))
+    return found
+
+
+# ---------------------------------------------------------------- Russia: official internet portal of legal information
+
+RU_SITE = "http://publication.pravo.gov.ru"  # the portal's own address; its secure address uses a certificate that most computers do not know
+# The federal parts of the portal. The part for the regions (about eight hundred acts a day) is not collected.
+RU_PARTS = (("president", "President of the Russian Federation"), ("council_1", "Federation Council"), ("council_2", "State Duma"),
+            ("assembly", "Federal Assembly"), ("government", "Government of the Russian Federation"),
+            ("federal_authorities", "Federal executive bodies and federal state bodies"), ("court", "Constitutional Court"),
+            ("international", "International treaties of the Russian Federation"),
+            ("un_securitycouncil", "Resolutions of the United Nations Security Council"))
+
+
+def _ru_names(reader, list_name):
+    """The portal names bodies and kinds of act by a code. These two lists give the name for each code."""
+    try:
+        status, body = reader.get("%s/api/%s" % (RU_SITE, list_name), reuse=True)
+        return {item.get("id"): item.get("name") for item in json.loads(body)} if status == 200 else {}
+    except (IOError, ValueError, AttributeError):
+        return {}  # the records are still right without these names
+
+
+def ru_pravo_range(reader, first, last):
+    """Every date from first to last: {date: records}."""
+    bodies, kinds = _ru_names(reader, "SignatoryAuthorities"), _ru_names(reader, "DocumentTypes")
+    asked = "PublishDateFrom=%s.%s.%s&PublishDateTo=%s.%s.%s" % (first[8:], first[5:7], first[:4], last[8:], last[5:7], last[:4])
+    by_day, seen = {}, set()
+    for code, part in RU_PARTS:
+        page, pages = 1, 1
+        while page <= pages and page <= 300:
+            status, body = reader.get("%s/api/Documents?block=%s&%s&PageSize=200&Index=%d" % (RU_SITE, code, asked, page))
+            _answered(status)
+            data = json.loads(body)
+            pages = int(data.get("pagesTotalCount") or 0)
+            for item in data.get("items") or []:
+                day, number = str(item.get("publishDateShort") or "")[:10], clean(item.get("eoNumber"))
+                _inside(day, first, last)
+                if not number or number in seen:
+                    continue
+                seen.add(number)
+                by_day.setdefault(day, []).append(record(
+                    source="ru_pravo", government="Russia", region=RUSSIA_AND_CENTRAL_ASIA,
+                    gazette="Official internet portal of legal information (publication.pravo.gov.ru)", issue_date=day,
+                    issue=item.get("number"), section=part, issuing_body=bodies.get(item.get("signatoryAuthorityId")),
+                    type=kinds.get(item.get("documentTypeId")), native_id=number,
+                    title=item.get("complexName") or item.get("name"), official_link="%s/document/%s" % (RU_SITE, number),
+                    document_link="%s/file/pdf?eoNumber=%s" % (RU_SITE, number)))
+            page += 1
+    return by_day
+
+
+def ru_pravo(reader, day):
+    return ru_pravo_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Japan: e-Gov law database
+
+JP_KINDS = {"Constitution": "Constitution", "Act": "Act", "CabinetOrder": "Cabinet Order", "ImperialOrder": "Imperial Order",
+            "MinisterialOrdinance": "Ministerial Ordinance", "Rule": "Rule", "Misc": "Other"}
+
+
+def jp_laws_range(reader, first, last):
+    """Every date from first to last: {date: records}. The database lists a law under the date of its promulgation.
+    It holds laws and orders as wholes: a law that only amends another law is not listed on its own."""
+    by_day, seen, offset = {}, set(), 0
+    while offset is not None and offset <= 50000:
+        status, body = reader.get("https://laws.e-gov.go.jp/api/2/laws?promulgation_date_from=%s&promulgation_date_to=%s&limit=500&offset=%d"
+                                  % (first, last, offset))
+        _answered(status)
+        data = json.loads(body)
+        for law in data.get("laws") or []:
+            info = law.get("law_info") or {}
+            revision = law.get("current_revision_info") or law.get("revision_info") or {}
+            day, identifier = clean(info.get("promulgation_date")), clean(info.get("law_id"))
+            _inside(day, first, last)
+            if not identifier or identifier in seen:
+                continue
+            seen.add(identifier)
+            by_day.setdefault(day, []).append(record(
+                source="jp_laws", government="Japan", region=EAST_ASIA, gazette="e-Gov law database (laws and orders by date of promulgation)",
+                issue_date=day, issue=info.get("law_num"), section=revision.get("category"),
+                type=JP_KINDS.get(info.get("law_type"), info.get("law_type")), native_id=identifier, title=revision.get("law_title"),
+                summary=revision.get("abbrev"), official_link="https://laws.e-gov.go.jp/law/" + identifier))
+        offset = data.get("next_offset")
+    return by_day
+
+
+def jp_laws(reader, day):
+    return jp_laws_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Sweden: Svensk författningssamling in the Riksdag's open data
+
+def se_sfs_range(reader, first, last):
+    """Every date from first to last: {date: records}. The date is the date on which a statute was issued.
+    The list holds statutes as wholes: a statute that only amends another statute is not listed on its own."""
+    by_day, seen, page, pages = {}, set(), 1, 1
+    while page <= pages and page <= 200:
+        status, body = reader.get("https://data.riksdagen.se/dokumentlista/?doktyp=sfs&from=%s&tom=%s&sort=datum&sortorder=asc"
+                                  "&utformat=json&sz=200&p=%d" % (first, last, page))
+        _answered(status)
+        listing = json.loads(decode(body)).get("dokumentlista") or {}
+        pages = int(listing.get("@sidor") or 0)
+        for item in _list(listing.get("dokument")):
+            day, identifier = str(item.get("datum") or "")[:10], clean(item.get("dok_id") or item.get("id"))
+            _inside(day, first, last)
+            if not identifier or identifier in seen:
+                continue
+            seen.add(identifier)
+            by_day.setdefault(day, []).append(record(
+                source="se_sfs", government="Sweden", region=EUROPE, gazette="Svensk författningssamling (statutes in the Riksdag's open data)",
+                issue_date=day, issue=item.get("beteckning"), issuing_body=item.get("organ"), native_id=identifier,
+                title=item.get("titel"), summary=item.get("undertitel"),
+                official_link="https://data.riksdagen.se/dokument/%s.html" % identifier))
+        page += 1
+    return by_day
+
+
+def se_sfs(reader, day):
+    return se_sfs_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Germany: Bundesgesetzblatt, Teil I and Teil II
+
+DE_SITE = "https://www.recht.bund.de"
+DE_META = "{http://recht.bund.de/rss/meta}"
+DE_PARTS = {"I": "Bundesgesetzblatt Teil I", "II": "Bundesgesetzblatt Teil II"}
+DE_FIRST_YEAR = 2023  # the Federal Law Gazette is published on this site since January 1, 2023
+
+
+def _de_feed(reader):
+    """The feed of the gazette holds the newest few hundred acts: [(date, record)], newest first."""
+    status, body = reader.get(DE_SITE + "/rss/feeds/rss_bgbl-1-2.xml", reuse=True)
+    _answered(status)
+    found = []
+    for item in ET.fromstring(body).iter("item"):
+        day, link = clean(item.findtext("pubDate"))[:10], clean(item.findtext("link"))
+        if not A_DATE.match(day) or not link:
+            continue
+        found.append((day, record(
+            source="de_bgbl", government="Germany", region=EUROPE, gazette=DE_PARTS.get(clean(item.findtext(DE_META + "bgbl")), "Bundesgesetzblatt"),
+            issue_date=day, issue=item.findtext(DE_META + "fundstelle"), section=item.findtext(DE_META + "sachgebiet"),
+            issuing_body=item.findtext(DE_META + "initiant"), type=item.findtext(DE_META + "typ"),
+            native_id=link.split("/eli/bund/", 1)[-1], title=item.findtext("title"), summary=item.findtext(DE_META + "shortTitle"),
+            official_link=link)))
+    return found
+
+
+def de_bgbl(reader, day):
+    items = _de_feed(reader)
+    oldest = min((item_day for item_day, rec in items), default="")
+    if not oldest or day <= oldest:
+        # The oldest date in the feed may be cut off in the middle, so it is not taken from the feed either.
+        raise NotAvailable("the feed of the gazette holds the newest acts only, from %s onwards, and this date is not after that" % (oldest or "no date"))
+    return [rec for item_day, rec in items if item_day == day]
+
+
+def _de_act(reader, part, year, number):
+    """One act by its number, from its own page. Returns (date, record), or None where the number does not exist."""
+    link = "%s/eli/bund/bgbl-%d/%d/%d" % (DE_SITE, part, year, number)
+    status, body = reader.get(link)
+    if status == 404:
+        return None
+    _answered(status)
+    page = decode(body)
+    title = re.search(r'<h1 id="introH"[^>]*>(.*?)</h1>', page, re.DOTALL)
+    cited = re.search(r"BGBl\.\s*%d\s+I{1,2}\s+Nr\.\s*%d\s+vom\s+(\d{2})\.(\d{2})\.(\d{4})" % (year, number), _plain(page))
+    if not title or not cited:
+        return None
+    day = "%s-%s-%s" % (cited.group(3), cited.group(2), cited.group(1))
+    return day, record(
+        source="de_bgbl", government="Germany", region=EUROPE, gazette=DE_PARTS["I" if part == 1 else "II"], issue_date=day,
+        issue=cited.group(0), native_id="bgbl-%d/%d/%d" % (part, year, number), title=_plain(title.group(1)), official_link=link)
+
+
+def de_bgbl_by_number(reader, done):
+    """The acts that are older than the feed, read one by one by their numbers, once."""
+    if "acts by number, before the feed" in done:
+        return None
+    return "acts by number, before the feed", _de_older_acts(reader)
+
+
+def _de_older_acts(reader):
+    feed_starts = min((day for day, rec in _de_feed(reader)), default=date.today().isoformat())
+    by_day = {}
+    for part in (1, 2):
+        for year in range(DE_FIRST_YEAR, int(feed_starts[:4]) + 1):
+            number, missing = 1, 0
+            while missing < 5 and number <= 3000:
+                found = _de_act(reader, part, year, number)
+                number += 1
+                if not found:
+                    missing += 1  # a few numbers may be missing, and five in a row mean that the year has ended
+                    continue
+                missing = 0
+                if found[0] > feed_starts:
+                    break  # from here on the feed holds the acts, with more detail
+                by_day.setdefault(found[0], []).append(found[1])
+    if by_day:
+        yield "%d-01-01" % DE_FIRST_YEAR, feed_starts, by_day
+
+
+# ---------------------------------------------------------------- Lists that are sorted newest first and split into pages
+
+def _rows_of_paged_list(reader, key, address_of_page, read_page, first, last):
+    """The rows of a long list, sorted newest first and split into numbered pages, for the dates from first to last.
+
+    read_page(text) returns (rows, number of the last page or None), and each row is (date, anything).
+    The pages read during one run are remembered, so the walk back does not look for its place again every month.
+    """
+    memo = reader.memo.setdefault(key, {"pages": {}, "last_page": None})
+
+    def page(number):
+        if number not in memo["pages"]:
+            status, body = reader.get(address_of_page(number))
+            _answered(status)
+            rows, last_page = read_page(decode(body))
+            if last_page is not None:
+                memo["last_page"] = last_page
+            memo["pages"][number] = rows
+        return memo["pages"][number]
+
+    if not page(0):
+        return []
+    low, high = 0, memo["last_page"] or 0
+    for number, rows in memo["pages"].items():  # what is already known narrows the search
+        if rows and min(day for day, row in rows) > last:
+            low = max(low, number + 1)
+        elif number >= low:
+            high = min(high, number)
+    while low < high:  # find the first page that holds a date that is not after the last date wanted
+        middle = (low + high) // 2
+        rows = page(middle)
+        if rows and min(day for day, row in rows) > last:
+            low = middle + 1
+        else:
+            high = middle
+    found, number = [], low
+    while number <= (memo["last_page"] or 0):
+        rows = page(number)
+        if not rows:
+            break
+        found += [(day, row) for day, row in rows if first <= day <= last]
+        if max(day for day, row in rows) < first:
+            break
+        number += 1
+    return found
+
+
+# ---------------------------------------------------------------- South Africa: government documents and gazette notices
+
+ZA_SITE = "https://www.gov.za"
+ZA_ROW = re.compile(r"<tr[^>]*>\s*<td[^>]*views-field-title-1.*?</tr>", re.DOTALL)
+
+
+def _za_page(text):
+    rows = []
+    for row in ZA_ROW.findall(text):
+        link = re.search(r'<div class="gazettetitle[^"]*">\s*<a href="([^"]+)"[^>]*>(.*?)</a>', row, re.DOTALL)
+        day = re.search(r'views-field-field-gcisdoc-document-date">\s*<time datetime="(\d{4}-\d{2}-\d{2})', row)
+        if not link or not day:
+            continue
+        details = [_plain(part) for part in re.findall(r'<div class="gazette-result">(.*?)</div>', row, re.DOTALL)]
+        kind = re.search(r'views-field-field-gcisdoc-doctype">\s*(?:<a[^>]*>)?(.*?)(?:</a>|</td>)', row, re.DOTALL)
+        notice = next((part for part in re.findall(r'<div class="gazette-result">(.*?)</div>', row, re.DOTALL) if "<h2" in part), "")
+        rows.append((day.group(1), {
+            "path": html.unescape(link.group(1)), "title": _plain(link.group(2)),
+            "gazette": next((part for part in details if re.match(r"^G\s*\d+", part)), ""), "notice": _plain(notice),
+            "comment": next((part.lstrip("- ") for part in details if part.lstrip("- ").lower().startswith("comment by")), ""),
+            "kind": _plain(kind.group(1)) if kind else ""}))
+    last_page = re.search(r'href="\?page=(\d+)"[^>]*title="Go to last page"', text)
+    return rows, int(last_page.group(1)) if last_page else None
+
+
+def za_gov_documents_range(reader, first, last):
+    """Every date from first to last: {date: records}."""
+    rows = _rows_of_paged_list(reader, "za_gov_documents", lambda number: "%s/documents/latest?page=%d" % (ZA_SITE, number),
+                               _za_page, first, last)
+    by_day, seen = {}, set()
+    for day, row in rows:
+        if row["path"] in seen:
+            continue
+        seen.add(row["path"])
+        by_day.setdefault(day, []).append(record(
+            source="za_gov_documents", government="South Africa", region=AFRICA,
+            gazette="Government Gazette notices and government documents (gov.za)", issue_date=day, issue=row["gazette"],
+            section=row["notice"], type=row["kind"], native_id=row["path"], title=row["title"], summary=row["comment"],
+            official_link=ZA_SITE + row["path"]))
+    return by_day
+
+
+def za_gov_documents(reader, day):
+    return za_gov_documents_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Kenya: Kenya Gazette
+
+KE_SITE = "https://new.kenyalaw.org"
+KE_ISSUE = re.compile(r'href="(/akn/ke/officialGazette/(\d{4}-\d{2}-\d{2})/[^"/]+/[^"]*)"[^>]*>(.*?)</a>', re.DOTALL)
+
+
+def ke_gazette(reader, day):
+    # Kenya Law lists every issue of a year on one page. The list names whole issues, not the notices inside them.
+    status, body = reader.get("%s/gazettes/%s" % (KE_SITE, day[:4]), reuse=True)
+    if status == 404:
+        return []
+    _answered(status)
+    found, seen = [], set()
+    for path, issue_day, text in KE_ISSUE.findall(decode(body)):
+        name = _plain(text)
+        if issue_day != day or path in seen or not name:
+            continue
+        seen.add(path)
+        found.append(record(
+            source="ke_gazette", government="Kenya", region=AFRICA, gazette="Kenya Gazette", issue_date=day, issue=name,
+            type="Whole issue", native_id=path.split("/officialGazette/", 1)[-1], title=name, official_link=KE_SITE + path))
+    return found
+
+
+# ---------------------------------------------------------------- Latvia: Latvijas Vēstnesis
+
+LV_SITE = "https://www.vestnesis.lv"
+
+
+def lv_vestnesis(reader, day):
+    # The list of the issues of a year names the issue or issues of each date. One run asks for it once.
+    status, body = reader.get("%s/laidiens/%s" % (LV_SITE, day[:4]), reuse=True)
+    if status == 404:
+        return []
+    _answered(status)
+    of_the_day = "/laidiens/%s/%s/%s/nr/" % (day[:4], day[5:7], day[8:])
+    numbers = sorted({href.split(of_the_day, 1)[1].strip("/") for href, text, heading in anchors(decode(body)) if of_the_day in href})
+    found, seen = [], set()
+    for number in numbers:
+        status, body = reader.get(LV_SITE + of_the_day + urllib.parse.quote(number))
+        _answered(status)
+        for href, text, heading in anchors(decode(body)):
+            # Official publications are numbered inside the issue, such as 2026/1.4. Groups of announcements about
+            # private persons and companies, such as auctions and inheritances, carry letters and are not collected.
+            item = re.search(r"/op/%s/%s\.(\d+)$" % (day[:4], re.escape(number)), href)
+            label = "OP %s/%s.%s" % (day[:4], number, item.group(1)) if item else ""
+            if not item or href in seen or not text.startswith(label):
+                continue  # the page also shows the newest publications of other issues, which begin with a date
+            seen.add(href)
+            title = text[len(label):].strip()
+            kind = heading if heading and title.endswith(heading) and title != heading else ""
+            found.append(record(
+                source="lv_vestnesis", government="Latvia", region=EUROPE, gazette="Latvijas Vēstnesis", issue_date=day,
+                issue="Nr. %s" % number, type=kind, native_id=label[3:], title=title[:len(title) - len(kind)].strip() if kind else title,
+                official_link=urllib.parse.urljoin(LV_SITE, href)))
+    return found
+
+
+# ---------------------------------------------------------------- Croatia: Narodne novine
+
+HR_SITE = "https://narodne-novine.nn.hr"
+# The official part (službeni dio) and the part for international treaties (međunarodni ugovori). The part for
+# announcements, which holds notices of companies and private persons, is not collected.
+HR_PARTS = ((1, "sluzbeni", "Narodne novine, službeni dio"), (2, "medunarodni", "Narodne novine, međunarodni ugovori"))
+HR_ROW = re.compile(r'<a href="/clanci/(?:sluzbeni|medunarodni)/(\d{4}_\d{2}_\d+_\d+)\.html"[^>]*>((?:(?!</a>).)*?)<span class="score".*?'
+                    r'<div class="official-number-and-date">(.*?)</div>', re.DOTALL)
+HR_CITED = re.compile(r"^NN\s+(\d+)/(\d{4}),\s*\((\d+)\),\s*(.*?),?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\.?$")
+
+
+def _hr_page(text):
+    rows = []
+    for name, title, cited in HR_ROW.findall(text):
+        parts = HR_CITED.match(_plain(cited))
+        if not parts:
+            continue
+        issue, year, number, kind, date_of_month, month, year_of_date = parts.groups()
+        rows.append(("%s-%02d-%02d" % (year_of_date, int(month), int(date_of_month)),
+                     {"name": name, "title": _plain(title), "issue": "NN %s/%s" % (issue, year), "number": number, "kind": kind,
+                      "cited": (year, issue, number)}))
+    pages = [int(number) for number in re.findall(r"[?&](?:amp;)?str=(\d+)", text)]
+    return rows, max(pages) if pages else None
+
+
+def hr_narodne_novine_range(reader, first, last):
+    """Every date from first to last, which must lie in one year: {date: records}.
+    The site lists the acts of a year newest first, two hundred to a page."""
+    by_day, seen = {}, set()
+    for year in range(int(first[:4]), int(last[:4]) + 1):
+        for category, folder, gazette in HR_PARTS:
+            rows = _rows_of_paged_list(
+                reader, "hr_narodne_novine %s %d" % (folder, year),
+                lambda number: "%s/search.aspx?sortiraj=1&kategorija=%d&godina=%d&rpp=200&str=%d&qtype=3&pretraga=da"
+                               % (HR_SITE, category, year, number), _hr_page, first, last)
+            for day, row in rows:
+                if (folder, row["name"]) in seen:
+                    continue
+                seen.add((folder, row["name"]))
+                by_day.setdefault(day, []).append(record(
+                    source="hr_narodne_novine", government="Croatia", region=EUROPE, gazette=gazette, issue_date=day,
+                    issue=row["issue"], type=row["kind"], native_id="%s/%s" % (folder, row["name"]), title=row["title"],
+                    official_link="%s/clanci/%s/%s.html" % (HR_SITE, folder, row["name"]),
+                    document_link="%s/eli/%s/%s/%s/%s" % ((HR_SITE, folder) + row["cited"])))
+    return by_day
+
+
+def hr_narodne_novine(reader, day):
+    return hr_narodne_novine_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Peru: Diario Oficial El Peruano, Normas Legales
+
+PE_ARTICLE = re.compile(r'<article class="edicionesoficiales_articulos">(.*?)</article>', re.DOTALL)
+
+
+def pe_peruano_range(reader, first, last):
+    """Every date from first to last: {date: records}. The site's own search form is filled in with the two dates."""
+    today = date.today()
+    address = "https://diariooficial.elperuano.pe/Normas/Filtro?dateparam=" + urllib.parse.quote(
+        "%02d/%02d/%d 00:00:00" % (today.month, today.day, today.year), safe="")
+    in_their_form = lambda day: "%s/%s/%s" % (day[8:], day[5:7], day[:4])  # noqa: E731
+    status, body = reader.get(address, form={"cddesde": in_their_form(first), "cdhasta": in_their_form(last)})
+    _answered(status)
+    by_day, seen, other_dates = {}, set(), 0
+    for article in PE_ARTICLE.findall(decode(body)):
+        link = re.search(r'<h5>\s*<a href="([^"]+)"[^>]*>(.*?)</a>', article, re.DOTALL)
+        shown = re.search(r"Fecha:\s*(\d{2})/(\d{2})/(\d{4})", article)
+        if not link or not shown:
+            continue
+        day = "%s-%s-%s" % (shown.group(3), shown.group(2), shown.group(1))
+        identifier = html.unescape(link.group(1)).split("/dispositivo/", 1)[-1]
+        if not first <= day <= last:
+            other_dates += 1
+            continue
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        sector = re.search(r"<h4>(.*?)</h4>", article, re.DOTALL)
+        paragraphs = [_plain(text) for text in re.findall(r"<p>(.*?)</p>", article, re.DOTALL)]
+        title = _plain(link.group(2))
+        by_day.setdefault(day, []).append(record(
+            source="pe_peruano", government="Peru", region=SOUTH_AMERICA, gazette="Diario Oficial El Peruano, Normas Legales",
+            issue_date=day, issue="Edición extraordinaria" if "extraordinaria" in article.split("</h5>", 1)[-1].split("</p>", 1)[0].lower() else "",
+            issuing_body=_plain(sector.group(1)) if sector else "", type=re.split(r"\s+N\s*[°º]", title)[0], native_id=identifier,
+            title=title, summary=next((text for text in paragraphs if text and not text.startswith("Fecha:")), ""),
+            official_link=html.unescape(link.group(1))))
+    if other_dates and not by_day:
+        # When the form is not understood, the site answers with its newest issue. That must not be read as "nothing was published".
+        raise IOError("the answer held %d items, and none of them has a date inside the range that was asked for" % other_dates)
+    return by_day
+
+
+def pe_peruano(reader, day):
+    return pe_peruano_range(reader, day, day).get(day, [])
+
+
 # Sources that can be asked for a whole range of dates in one go. The number is how many months one question covers.
 # The walk back uses these and falls back to asking date by date when a range does not work.
 RANGES = {
@@ -796,12 +1444,41 @@ RANGES = {
     "ch_fedlex": (ch_fedlex_range, 1),
     "lu_legilux": (lu_legilux_range, 12),
     "uk_gazette": (uk_gazette_range, 1),
+    "ru_pravo": (ru_pravo_range, 1),
+    "jp_laws": (jp_laws_range, 12),
+    "se_sfs": (se_sfs_range, 12),
+    "za_gov_documents": (za_gov_documents_range, 1),
+    "hr_narodne_novine": (hr_narodne_novine_range, 1),
+    "pe_peruano": (pe_peruano_range, 1),
 }
 
 # Months that were collected date by date and are collected once more by range, because the range finds more.
 # For the European Union, the question for one date misses a few acts whose date is written in another form:
 # for March 2025 the range held 898 acts and the dates held 892.
 COLLECT_AGAIN_BY_RANGE_FROM = {"eu_official_journal": "2023-10"}
+
+# Sources whose official service offers one large file or one long list in place of an answer for each date.
+# Each entry is taken in once, before the walk back. What was taken in is written down in data/<source>/bulk.json.
+BULK = {
+    "fr_jorf": (fr_jorf_large_file,),
+    "at_bgbl": (at_bgbl_1945_to_2003, at_bgbl_1848_to_1940),
+    "de_bgbl": (de_bgbl_by_number,),
+}
+
+# Dates that an older version of a reader finished wrongly, and that are asked for once more: source -> (last date, version).
+# Mexico's reader before version 0.4.0 could not read the index of issues older than 1999 and wrote "no items found".
+ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0")}
+
+# Some services list an act days or weeks after its date. A date of such a source is asked for again on every run
+# until this many days have passed, so that acts listed late are not missed.
+DAYS_TO_SETTLE = {"eu_official_journal": 14, "ch_fedlex": 7, "lu_legilux": 7, "cn_state_council": 7, "ru_pravo": 3,
+                  "hr_narodne_novine": 3, "za_gov_documents": 21, "ke_gazette": 30, "se_sfs": 45, "jp_laws": 60}
+
+# How many months in a row without an issue end the walk back, where the usual number does not fit a source.
+# Poland's journals did not appear from 1940 to 1943, and one list answers for a whole year, so Poland looks across that gap.
+# The European Union's journal and the notice feed of The Gazette have a known first date, so they stop after the usual six.
+EMPTY_MONTHS_THAT_END_THE_WALK_FOR = {"pl_journals": 72, "ke_gazette": 36, "it_gazzetta": 12, "pe_peruano": 12, "hr_narodne_novine": 24,
+                                      "eu_official_journal": 6, "uk_gazette": 6}
 
 # The order here is the order of the output.
 SOURCES = {
@@ -810,9 +1487,12 @@ SOURCES = {
     "mx_dof": (mx_dof, "Mexico", "Diario Oficial de la Federación"),
     "br_dou": (br_dou, "Brazil", "Diário Oficial da União, Seção 1"),
     "ar_boletin": (ar_boletin, "Argentina", "Boletín Oficial de la República Argentina, Primera Sección"),
+    "pe_peruano": (pe_peruano, "Peru", "Diario Oficial El Peruano, Normas Legales"),
     "eu_official_journal": (eu_official_journal, "European Union", "Official Journal of the European Union"),
     "es_boe": (es_boe, "Spain", "Boletín Oficial del Estado"),
     "fr_jorf": (fr_jorf, "France", "Journal officiel de la République française"),
+    "de_bgbl": (de_bgbl, "Germany", "Bundesgesetzblatt, Teil I and Teil II"),
+    "it_gazzetta": (it_gazzetta, "Italy", "Gazzetta Ufficiale della Repubblica Italiana, Serie Generale"),
     "ch_fedlex": (ch_fedlex, "Switzerland", "Bundesblatt and Amtliche Sammlung des Bundesrechts"),
     "lu_legilux": (lu_legilux, "Luxembourg", "Journal officiel du Grand-Duché de Luxembourg"),
     "pl_journals": (pl_journals, "Poland", "Dziennik Ustaw and Monitor Polski"),
@@ -820,6 +1500,13 @@ SOURCES = {
     "uk_gazette": (uk_gazette, "United Kingdom", "The Gazette, notices of the state and of public bodies"),
     "au_legislation": (au_legislation, "Australia", "Federal Register of Legislation"),
     "at_bgbl": (at_bgbl, "Austria", "Bundesgesetzblatt für die Republik Österreich"),
+    "se_sfs": (se_sfs, "Sweden", "Svensk författningssamling (statutes in the Riksdag's open data)"),
+    "lv_vestnesis": (lv_vestnesis, "Latvia", "Latvijas Vēstnesis"),
+    "hr_narodne_novine": (hr_narodne_novine, "Croatia", "Narodne novine, službeni dio and međunarodni ugovori"),
     "tr_resmi_gazete": (tr_resmi_gazete, "Türkiye", "Resmî Gazete"),
+    "ru_pravo": (ru_pravo, "Russia", "Official internet portal of legal information (publication.pravo.gov.ru)"),
     "cn_state_council": (cn_state_council, "China", "State Council policy releases (gov.cn)"),
+    "jp_laws": (jp_laws, "Japan", "e-Gov law database (laws and orders by date of promulgation)"),
+    "za_gov_documents": (za_gov_documents, "South Africa", "Government Gazette notices and government documents (gov.za)"),
+    "ke_gazette": (ke_gazette, "Kenya", "Kenya Gazette"),
 }
