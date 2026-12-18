@@ -615,6 +615,114 @@ class MoreSources(unittest.TestCase):
         self.assertEqual(found[0]["official_link"], "https://new.kenyalaw.org/akn/ke/officialGazette/2026-12-01/216/eng@2026-12-01")
         self.assertEqual(sources.ke_gazette(reader, "2026-12-02"), [])
 
+    def test_tanzania_uganda_and_namibia_are_read_like_kenya(self):
+        row = '<td class="cell-title"> <div class="d-flex"> <a href="%s" data-key-link="document">%s</a> <span class="saved-document-star--1"></span> </div>'
+        tanzania = (row % ("/en/akn/tz/officialGazette/government-gazette/2025-11-07/655/eng@2025-11-07", "Tanzania Government Gazette dated 2025-11-07 number 655")
+                    + row % ("/en/akn/tz/officialGazette/government-gazette-subsidiary-legislation/2025-11-07/44/eng@2025-11-07",
+                             "Tanzania Government Gazette Subsidiary Legislation dated 2025-11-07 number 44")
+                    + row % ("/en/akn/tz/officialGazette/government-gazette/2025-10-24/43/eng@2025-10-24", "Tanzania Government Gazette dated 2025-10-24 number 43")
+                    + row % ("/en/akn/ke/officialGazette/2025-11-07/1/eng@2025-11-07", "An issue of another country"))
+        uganda = row % ("/en/akn/ug/officialGazette/government-gazette-acts-supplement/2025-07-04/9/eng@2025-07-04", "Uganda Government Gazette Acts Supplement dated 2025-07-04 number 9")
+        namibia = row % ("/akn/na/officialGazette/government-gazette/1990-12-31/133/eng@1990-12-31", "Namibia Government Gazette dated 1990-12-31 number 133")
+        reader = FakeReader({"https://tanzlii.org/gazettes/2025": (200, tanzania), "https://ulii.org/gazettes/2025": (200, uganda),
+                             "https://namiblii.org/gazettes/1990": (200, namibia)})
+        found = sources.tz_gazette(reader, "2025-11-07")
+        self.assertEqual([(r["title"], r["type"], r["government"], r["region"]) for r in found],
+                         [("Tanzania Government Gazette dated 2025-11-07 number 655", "Whole issue", "Tanzania", "Sub-Saharan Africa"),
+                          ("Tanzania Government Gazette Subsidiary Legislation dated 2025-11-07 number 44", "Whole issue", "Tanzania", "Sub-Saharan Africa")])
+        self.assertEqual((found[0]["native_id"], found[0]["official_link"]),
+                         ("government-gazette/2025-11-07/655/eng@2025-11-07", "https://tanzlii.org/en/akn/tz/officialGazette/government-gazette/2025-11-07/655/eng@2025-11-07"))
+        self.assertEqual(sources.tz_gazette(reader, "2025-11-08"), [])
+        self.assertEqual(sources.ug_gazette(reader, "2025-07-04")[0]["gazette"], "The Uganda Gazette")
+        self.assertEqual(sources.na_gazette(reader, "1990-12-31")[0]["official_link"],
+                         "https://namiblii.org/akn/na/officialGazette/government-gazette/1990-12-31/133/eng@1990-12-31")
+        self.assertEqual(sources.na_gazette(reader, "1989-12-31"), [])   # a year without a list
+
+    def test_israel_is_asked_for_a_range_of_dates_of_first_publication(self):
+        def laws(url, form):
+            self.assertIn("datetime'2026-01-01T00:00:00'", url)
+            self.assertIn("datetime'2026-12-31T23:59:59'", url)
+            if "$skip=0" in url:
+                return 200, json.dumps({"odata.count": "3", "value": [
+                    {"IsraelLawID": 2239473, "Name": "חוק יום הוקרה", "IsBasicLaw": False, "IsBudgetLaw": False, "PublicationDate": "2026-01-18T00:00:00", "LawValidityDesc": "תקף"},
+                    {"IsraelLawID": 2239474, "Name": "חוק-יסוד", "IsBasicLaw": True, "IsBudgetLaw": False, "PublicationDate": "2026-01-18T00:00:00"}]})
+            return 200, json.dumps({"odata.count": "3", "value": [
+                {"IsraelLawID": 2245315, "Name": "חוק התקציב", "IsBasicLaw": False, "IsBudgetLaw": True, "PublicationDate": "2026-07-28T00:00:00"}]})
+
+        reader = FakeReader({"https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw": laws})
+        found = sources.il_laws_range(reader, "2026-01-01", "2026-12-31")
+        self.assertEqual(sorted(found), ["2026-01-18", "2026-07-28"])
+        self.assertEqual([(r["native_id"], r["type"], r["summary"]) for r in found["2026-01-18"]], [("2239473", "Law", "תקף"), ("2239474", "Basic law", "")])
+        self.assertEqual(found["2026-07-28"][0]["type"], "Budget law")
+        self.assertEqual(found["2026-01-18"][0]["official_link"], "https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw(2239473)")
+        self.assertEqual(len(reader.log), 2)
+
+        def other_dates(url, form):
+            return 200, json.dumps({"odata.count": "1", "value": [{"IsraelLawID": 1, "Name": "x", "PublicationDate": "2026-07-28T00:00:00"}]})
+        with self.assertRaises(IOError):   # a law of another date must not be filed under the range that was asked for
+            sources.il_laws_range(FakeReader({"https://knesset.gov.il/": other_dates}), "1990-01-01", "1990-12-31")
+
+    def test_hungary_lists_the_issues_of_a_month_page_by_page(self):
+        row = ('<div class="journal-row"> <i class="fa fa-eye hidden-xs"></i> <a href="https://magyarkozlony.hu/dokumentumok/%s/megtekintes" title="" class="text-success hidden-xs"> '
+               '<b itemprop="name">%s</b> </a> <a title="" class="text-success hidden visible-xs" href="https://magyarkozlony.hu/hivatalos-lapok/x/dokumentumok/%s/letoltes" > '
+               '<b itemprop="name">%s</b> </a> </div> <div class="col-xs-3 text-lowercase text-sm"> <meta itemprop="datePublished" content="%s"> x </div>')
+        first = (row % ("aa11", "Magyar Közlöny 2026. évi 183. szám", "aa11", "Magyar Közlöny 2026. évi 183. szám", "2026-11-30")
+                 + row % ("bb22", "Hivatalos Értesítő 2026. évi 59. szám", "bb22", "Hivatalos Értesítő 2026. évi 59. szám", "2026-11-30")
+                 + '<a href="https://magyarkozlony.hu?query=%2A&amp;year=2026&amp;month=11&amp;page=2" rel="next">x</a>')
+        second = row % ("cc33", "Magyar Közlöny 2026. évi 174. szám", "cc33", "Magyar Közlöny 2026. évi 174. szám", "2026-11-20")
+        reader = FakeReader({"https://magyarkozlony.hu/?query=%2A&year=2026&month=11&page=1": (200, first),
+                             "https://magyarkozlony.hu/?query=%2A&year=2026&month=11&page=2": (200, second),
+                             "https://magyarkozlony.hu/?query=%2A&year=2026&month=3&page=1": (200, first)})
+        found = sources.hu_kozlony_range(reader, "2026-11-01", "2026-11-30")
+        self.assertEqual(sorted(found), ["2026-11-20", "2026-11-30"])
+        self.assertEqual([(r["gazette"], r["issue"], r["type"], r["native_id"]) for r in found["2026-11-30"]],
+                         [("Magyar Közlöny", "Magyar Közlöny 2026. évi 183. szám", "Whole issue", "aa11"),
+                          ("Hivatalos Értesítő", "Hivatalos Értesítő 2026. évi 59. szám", "Whole issue", "bb22")])
+        self.assertEqual(found["2026-11-30"][0]["official_link"], "https://magyarkozlony.hu/dokumentumok/aa11/megtekintes")
+        self.assertEqual([r["native_id"] for r in sources.hu_kozlony(reader, "2026-11-20")], ["cc33"])
+        with self.assertRaises(IOError):   # the site answered with the issues of another month
+            sources.hu_kozlony_range(reader, "2026-03-01", "2026-03-31")
+
+    def test_bolivia_finds_the_issues_of_a_range_and_reads_the_laws_and_decrees_in_each(self):
+        def row(issue, day):
+            return ('<p class="titulo "><a href="/edicions/view/%s">Edición: %s</a></p> <div class="anuncio">Nº de Edición : <strong>%s</strong> <br /> '
+                    'Tipo de Edición : <strong>Normal</strong> <br /> Fecha de Publicación : <strong>%s</strong> <br /> Gobierno : '
+                    '<a href="/edicions/view/%s">X</a> </div> <a class="btn" href="/edicions/view/%s">Ir a la Edición </a>' % (issue, issue, issue, day, issue, issue))
+
+        def norm(issue, day, heading, account, number):
+            return ('<p>Publicado en edición: <strong><a href="/edicions/view/%s">%s</a></strong> | Fecha de Publicación: %s </b> | <i> Visitas: ( 1 ) </i> </p> '
+                    '<h6><b> %s </b></h6> <div class="contentpaneopen"> <p align="justify"><strong>08 DE DICIEMBRE DE 2026 .- </strong>%s </div> <p></p> '
+                    '<div class="card-footer"> <a href="/normas/verGratis_gob/%s">Ver Norma</a> | <a href="/normas/verGratis_gob1/%s">Descargar Word</a></div>'
+                    % (issue, issue, day, heading, account, number, number))
+
+        pages = {1: row("2141NEC", "11-12-2026") + row("2140NEC", "09-12-2026"), 2: row("2139NEC", "04-12-2026") + row("2130NEC", "19-11-2026"),
+                 3: row("2100NEC", "02-09-2026") + '<span class="current">3</span>'}
+
+        def listing(url, form):
+            number = int(url.rsplit("page:", 1)[1])
+            return 200, pages[min(number, 3)]
+
+        reader = FakeReader({
+            "https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13/page:": listing,
+            "https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2140NEC": (200, norm(
+                "2140NEC", "2026-12-09", "Ley N° 1803", "Declara de interés nacional la construcción del Corredor Central Sur, con estructuras de acero.", "405069")
+                + norm("2140NEC", "2026-12-09", "Decreto Supremo N° 5790", "Modifica el arancel de importación.", "405070")),
+            "https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2139NEC": (200, '<a href="/edicions/view/2139NEC">2139NEC</a> sin normas'),
+            "https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2141NEC": (200, "the page of another issue")})
+        found = sources.bo_gaceta_range(reader, "2026-12-01", "2026-12-09")
+        self.assertEqual(sorted(found), ["2026-12-04", "2026-12-09"])
+        self.assertEqual([(r["title"], r["type"], r["native_id"], r["issue"]) for r in found["2026-12-09"]],
+                         [("Ley N° 1803", "Ley", "405069", "Edición 2140NEC"), ("Decreto Supremo N° 5790", "Decreto Supremo", "405070", "Edición 2140NEC")])
+        self.assertEqual(found["2026-12-09"][0]["official_link"], "https://www.gacetaoficialdebolivia.gob.bo/normas/verGratis_gob/405069")
+        self.assertTrue(found["2026-12-09"][0]["summary"].startswith("08 DE DICIEMBRE DE 2026 .- Declara de interés nacional"))
+        self.assertIn("materials_or_structures", marks(found["2026-12-09"][0]))
+        self.assertIn("trade_measure", marks(found["2026-12-09"][1]))
+        # An issue whose page names no law or decree is kept as a whole issue.
+        self.assertEqual([(r["title"], r["type"], r["official_link"]) for r in found["2026-12-04"]],
+                         [("Edición 2139NEC", "Whole issue", "https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2139NEC")])
+        with self.assertRaises(IOError):   # the page that came back is not the page of the issue that was asked for
+            sources.bo_gaceta_range(reader, "2026-12-11", "2026-12-11")
+
     def test_latvia_reads_the_official_publications_of_an_issue(self):
         year = ('<a href="https://www.vestnesis.lv/laidiens/2026/1">Janvāris</a><a href="https://www.vestnesis.lv/laidiens/2026/01/05/nr/1">05.01.2026., Nr.1 (8675)</a>'
                 '<a href="https://www.vestnesis.lv/laidiens/2026/01/14/nr/8">14.01.2026., Nr.8</a><a href="https://www.vestnesis.lv/laidiens/2026/01/14/nr/8A">14.01.2026., Nr.8A</a>')
@@ -1231,11 +1339,11 @@ class Collecting(unittest.TestCase):
             collect.ASK_AGAIN_BEFORE.update(saved)
 
     def test_every_source_is_listed_once_with_what_the_walk_needs(self):
-        self.assertEqual(len(collect.SOURCES), 27)
+        self.assertEqual(len(collect.SOURCES), 33)
         for name in list(collect.RANGES) + list(collect.BULK) + list(collect.DAYS_TO_SETTLE) + list(collect.ASK_AGAIN_BEFORE) \
                 + list(collect.EMPTY_MONTHS_THAT_END_THE_WALK_FOR):
             self.assertIn(name, collect.SOURCES)
-        self.assertEqual(len({reader for reader, government, gazette in collect.SOURCES.values()}), 27)
+        self.assertEqual(len({reader for reader, government, gazette in collect.SOURCES.values()}), 33)
 
 
 if __name__ == "__main__":

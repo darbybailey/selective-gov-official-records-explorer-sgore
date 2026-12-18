@@ -1297,30 +1297,210 @@ def za_gov_documents(reader, day):
     return za_gov_documents_range(reader, day, day).get(day, [])
 
 
-# ---------------------------------------------------------------- Kenya: Kenya Gazette
+# ---------------------------------------------------------------- Kenya, Tanzania, Uganda, Namibia: government gazettes listed by year
 
-KE_SITE = "https://new.kenyalaw.org"
-# The address of an issue holds its date. For some years the address has one more part before the date,
-# such as /akn/ke/officialGazette/gazette/2023-12-29/271/eng@2023-12-29.
-KE_ISSUE = re.compile(r'href="(/akn/ke/officialGazette/(?:[A-Za-z][A-Za-z-]*/)?(\d{4}-\d{2}-\d{2})/[^"/]+/[^"]*)"[^>]*>(.*?)</a>', re.DOTALL)
+# Kenya Law and the three other sites run the same software. Each lists every issue of the government gazette of a year
+# on one page. The lists name whole issues, not the notices inside them. Only sites that a body of the state runs are read.
+# In the words of each site in December 2026:
+#   Kenya     Kenya Law is the National Council for Law Reporting, a body set up by an Act of Parliament.
+#   Tanzania  "TanzLII is operated by the Judiciary of Tanzania and the Office of the Attorney General, Chief Parliamentary Draftsman".
+#   Uganda    "ULII is a project of the Law Reporting Committee of the Judiciary of Uganda."
+#   Namibia   "NamibLII is a project of the Law Reform and Development Commission managed by the Directorate: Law Reform
+#             of the Ministry of Justice of the Republic of Namibia."
+# The sites for Zambia, Zimbabwe and Seychelles run on the same software and are not read, because each says that an
+# independent body runs it.
+GAZETTE_LISTS = {
+    # source: (site, the country's letters in the address of an issue, government, gazette)
+    "ke_gazette": ("https://new.kenyalaw.org", "ke", "Kenya", "Kenya Gazette"),
+    "tz_gazette": ("https://tanzlii.org", "tz", "Tanzania", "Gazette of the United Republic of Tanzania"),
+    "ug_gazette": ("https://ulii.org", "ug", "Uganda", "The Uganda Gazette"),
+    "na_gazette": ("https://namiblii.org", "na", "Namibia", "Government Gazette of the Republic of Namibia"),
+}
+KE_SITE = GAZETTE_LISTS["ke_gazette"][0]
 
 
-def ke_gazette(reader, day):
-    # Kenya Law lists every issue of a year on one page. The list names whole issues, not the notices inside them.
-    status, body = reader.get("%s/gazettes/%s" % (KE_SITE, day[:4]), reuse=True)
-    if status == 404:
-        return []
-    _answered(status)
-    found, seen = [], set()
-    for path, issue_day, text in KE_ISSUE.findall(decode(body)):
-        name = _plain(text)
-        if issue_day != day or path in seen or not name:
+def _gazette_issue(letters):
+    # The address of an issue holds its date. Some addresses have one more part before the date, such as
+    # /akn/ke/officialGazette/gazette/2023-12-29/271/eng@2023-12-29, and some start with the language of the page, such as /en.
+    return re.compile(r'href="((?:/[a-z]{2})?/akn/%s/officialGazette/(?:[A-Za-z][A-Za-z-]*/)?(\d{4}-\d{2}-\d{2})/[^"/]+/[^"]*)"[^>]*>(.*?)</a>'
+                      % letters, re.DOTALL)
+
+
+KE_ISSUE = _gazette_issue("ke")
+
+
+def _gazette_list(source):
+    """The reader for one of the sites above."""
+    site, letters, government, gazette = GAZETTE_LISTS[source]
+    issue_link = _gazette_issue(letters)
+
+    def read(reader, day):
+        # The site lists every issue of a year on one page. One run asks for that page once.
+        status, body = reader.get("%s/gazettes/%s" % (site, day[:4]), reuse=True)
+        if status == 404:
+            return []
+        _answered(status)
+        found, seen = [], set()
+        for path, issue_day, text in issue_link.findall(decode(body)):
+            name, identifier = _plain(text), path.split("/officialGazette/", 1)[-1]
+            if issue_day != day or identifier in seen or not name:
+                continue
+            seen.add(identifier)
+            found.append(record(
+                source=source, government=government, region=AFRICA, gazette=gazette, issue_date=day, issue=name,
+                type="Whole issue", native_id=identifier, title=name, official_link=site + path))
+        return found
+
+    return read
+
+
+ke_gazette, tz_gazette, ug_gazette, na_gazette = (_gazette_list(name) for name in ("ke_gazette", "tz_gazette", "ug_gazette", "na_gazette"))
+
+
+# ---------------------------------------------------------------- Israel: the laws of the state in the Knesset's data service
+
+IL_SERVICE = "https://knesset.gov.il/Odata/ParliamentInfo.svc/KNS_IsraelLaw"
+
+
+def il_laws_range(reader, first, last):
+    """Every date from first to last: {date: records}. The Knesset lists each law of the state under the date on which
+    it was first published. The list holds laws as wholes: a law that only amends another law is not listed on its own."""
+    by_day, seen, skip, count = {}, set(), 0, 1
+    while skip < count and skip <= 20000:
+        status, body = reader.get(
+            IL_SERVICE + "?$format=json&$inlinecount=allpages&$orderby=PublicationDate,IsraelLawID&$skip=%d"
+            "&$filter=PublicationDate%%20ge%%20datetime'%sT00:00:00'%%20and%%20PublicationDate%%20le%%20datetime'%sT23:59:59'"
+            % (skip, first, last), {"Accept": "application/json"})
+        _answered(status)
+        data = json.loads(decode(body))
+        rows = data.get("value") or []
+        count = int(data.get("odata.count") or 0)
+        if not rows:
+            break
+        skip += len(rows)
+        for row in rows:
+            day, identifier = clean(row.get("PublicationDate"))[:10], clean(str(row.get("IsraelLawID") or ""))
+            _inside(day, first, last)
+            if not identifier or identifier in seen:
+                continue
+            seen.add(identifier)
+            by_day.setdefault(day, []).append(record(
+                source="il_laws", government="Israel", region=MIDDLE_EAST,
+                gazette="Laws of the State of Israel in the Knesset's legislation database (by date of first publication)",
+                issue_date=day, type="Basic law" if row.get("IsBasicLaw") else "Budget law" if row.get("IsBudgetLaw") else "Law",
+                native_id=identifier, title=row.get("Name"), summary=row.get("LawValidityDesc"),
+                official_link="%s(%s)" % (IL_SERVICE, identifier)))
+    return by_day
+
+
+def il_laws(reader, day):
+    return il_laws_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Hungary: Magyar Közlöny and the journals published with it
+
+HU_SITE = "https://magyarkozlony.hu"
+HU_ISSUE = re.compile(r'href="(https://magyarkozlony\.hu/dokumentumok/([0-9a-f]+)/megtekintes)"[^>]*>\s*<b itemprop="name">([^<]+)</b>'
+                      r'.*?itemprop="datePublished" content="(\d{4}-\d{2}-\d{2})"', re.DOTALL)
+
+
+def hu_kozlony_range(reader, first, last):
+    """Every date from first to last, which lie in one month: {date: records}. The site lists the issues of a month,
+    ten to a page, newest first. The list names whole issues, not the acts inside them."""
+    if first[:7] != last[:7]:
+        raise IOError("the list of issues answers for one month at a time")
+    by_day, seen, page = {}, set(), 1
+    while page <= 80:
+        status, body = reader.get("%s/?query=%%2A&year=%d&month=%d&page=%d" % (HU_SITE, int(first[:4]), int(first[5:7]), page), reuse=True)
+        _answered(status)
+        text = decode(body)
+        for link, identifier, name, day in HU_ISSUE.findall(text):
+            # The site answers with its newest issues when it does not understand a month, so the month of each issue is checked.
+            _inside(day, first[:8] + "01", first[:8] + "31")
+            name = clean(html.unescape(name))
+            if not first <= day <= last or identifier in seen or not name:
+                continue
+            seen.add(identifier)
+            journal = re.match(r"(.+?)\s+\d{4}\.", name)
+            by_day.setdefault(day, []).append(record(
+                source="hu_kozlony", government="Hungary", region=EUROPE, gazette=journal.group(1) if journal else "Magyar Közlöny",
+                issue_date=day, issue=name, type="Whole issue", native_id=identifier, title=name, official_link=link))
+        if 'rel="next"' not in text:
+            break
+        page += 1
+    return by_day
+
+
+def hu_kozlony(reader, day):
+    return hu_kozlony_range(reader, day, day).get(day, [])
+
+
+# ---------------------------------------------------------------- Bolivia: Gaceta Oficial del Estado Plurinacional de Bolivia
+
+BO_SITE = "https://www.gacetaoficialdebolivia.gob.bo"
+BO_LIST = BO_SITE + "/edicions/buscarEspeciales/13/page:%d"   # the list of the regular issues, fifty to a page, newest first
+BO_ISSUE = re.compile(r'<p class="titulo\s*">\s*<a href="/edicions/view/([^"/]+)">.*?Fecha de Publicaci[^:<]*:\s*<strong>\s*(\d{2})-(\d{2})-(\d{4})\s*</strong>',
+                      re.DOTALL)
+
+
+def _bo_pages(reader):
+    """How many pages the list of issues has. The site answers a page number that is too large with its last page."""
+    memo = reader.memo.setdefault("bo_gaceta_list", {})
+    if "pages" not in memo:
+        status, body = reader.get(BO_LIST % 9999)
+        _answered(status)
+        current = re.search(r'<span class="current">\s*(\d+)\s*</span>', decode(body))
+        if not current:
+            raise IOError("the list of issues does not say how many pages it has")
+        memo["pages"] = int(current.group(1))
+    return memo["pages"]
+
+
+def bo_gaceta_range(reader, first, last):
+    """Every date from first to last: {date: records}. The list of issues gives the date of each issue, and the page
+    of an issue names each law and decree in it with a short account of what it does."""
+    pages = _bo_pages(reader)
+
+    def read_page(text):
+        rows = [("%s-%s-%s" % (year, month, date), issue) for issue, date, month, year in BO_ISSUE.findall(text)]
+        return [row for row in rows if A_DATE.match(row[0])], pages - 1
+
+    rows = _rows_of_paged_list(reader, "bo_gaceta", lambda number: BO_LIST % (number + 1), read_page, first, last)
+    by_day, seen = {}, set()
+    for day, issue in rows:
+        if issue in seen:
             continue
-        seen.add(path)
-        found.append(record(
-            source="ke_gazette", government="Kenya", region=AFRICA, gazette="Kenya Gazette", issue_date=day, issue=name,
-            type="Whole issue", native_id=path.split("/officialGazette/", 1)[-1], title=name, official_link=KE_SITE + path))
-    return found
+        seen.add(issue)
+        address = "%s/edicions/view/%s" % (BO_SITE, issue)
+        status, body = reader.get(address)
+        _answered(status)
+        text = decode(body)
+        if '/edicions/view/%s"' % issue not in text:
+            raise IOError("the page of issue %s does not name that issue" % issue)
+        found = []
+        for part in text.split("<h6><b>")[1:]:
+            heading, closed, rest = part.partition("</b></h6>")
+            link = re.search(r'href="(/normas/verGratis[_a-z0-9]*/(\d+))"', rest)
+            name = _plain(heading)
+            if not closed or not link or not name:
+                continue
+            account = re.search(r'<div class="contentpaneopen">(.*?)</div>', rest, re.DOTALL)
+            kind = re.match(r"(.+?)\s+N\s*[°ºo]", name)
+            found.append(record(
+                source="bo_gaceta", government="Bolivia", region=SOUTH_AMERICA, gazette="Gaceta Oficial del Estado Plurinacional de Bolivia",
+                issue_date=day, issue="Edición " + issue, type=kind.group(1) if kind else name, native_id=link.group(2), title=name,
+                summary=_plain(account.group(1)) if account else "", official_link=BO_SITE + link.group(1)))
+        if not found:
+            # An issue whose page names no law or decree is kept as a whole issue, so that its date is not empty.
+            found.append(record(
+                source="bo_gaceta", government="Bolivia", region=SOUTH_AMERICA, gazette="Gaceta Oficial del Estado Plurinacional de Bolivia",
+                issue_date=day, issue="Edición " + issue, type="Whole issue", native_id=issue, title="Edición " + issue, official_link=address))
+        by_day.setdefault(day, []).extend(found)
+    return by_day
+
+
+def bo_gaceta(reader, day):
+    return bo_gaceta_range(reader, day, day).get(day, [])
 
 
 # ---------------------------------------------------------------- Latvia: Latvijas Vēstnesis
@@ -1474,6 +1654,9 @@ RANGES = {
     "za_gov_documents": (za_gov_documents_range, 1),
     "hr_narodne_novine": (hr_narodne_novine_range, 1),
     "pe_peruano": (pe_peruano_range, 1),
+    "il_laws": (il_laws_range, 12),
+    "hu_kozlony": (hu_kozlony_range, 1),
+    "bo_gaceta": (bo_gaceta_range, 1),
 }
 
 # Months that were collected date by date and are collected once more by range, because the range finds more.
@@ -1498,14 +1681,18 @@ ASK_AGAIN_BEFORE = {"mx_dof": ("1998-12-31", "0.4.0"), "ke_gazette": ("2026-12-1
 # Some services list an act days or weeks after its date. A date of such a source is asked for again on every run
 # until this many days have passed, so that acts listed late are not missed.
 DAYS_TO_SETTLE = {"eu_official_journal": 14, "ch_fedlex": 7, "lu_legilux": 7, "cn_state_council": 7, "ru_pravo": 3,
-                  "hr_narodne_novine": 3, "za_gov_documents": 21, "ke_gazette": 30, "se_sfs": 45, "jp_laws": 60}
+                  "hr_narodne_novine": 3, "za_gov_documents": 21, "ke_gazette": 30, "se_sfs": 45, "jp_laws": 60,
+                  "tz_gazette": 30, "ug_gazette": 30, "na_gazette": 30, "il_laws": 60, "hu_kozlony": 7, "bo_gaceta": 7}
 
 # How many months in a row without an issue end the walk back, where the usual number does not fit a source.
 # Poland's journals did not appear from 1940 to 1943, and one list answers for a whole year, so Poland looks across that gap.
 # The European Union's journal and the notice feed of The Gazette have a known first date, so they stop after the usual six.
 # Kenya Law's lists have gaps of several years, and one list answers for a whole year, so Kenya looks across twenty years.
+# The same holds for the lists of Tanzania, Uganda and Namibia. The Riksdag's list holds nine Swedish statutes older than 1821,
+# the oldest of 1800, and the Knesset's list holds laws of the nineteenth century that are decades apart.
 EMPTY_MONTHS_THAT_END_THE_WALK_FOR = {"pl_journals": 72, "ke_gazette": 240, "it_gazzetta": 12, "pe_peruano": 12, "hr_narodne_novine": 24,
-                                      "eu_official_journal": 6, "uk_gazette": 6}
+                                      "eu_official_journal": 6, "uk_gazette": 6, "tz_gazette": 240, "ug_gazette": 240, "na_gazette": 240,
+                                      "se_sfs": 300, "il_laws": 600}
 
 # The order here is the order of the output.
 SOURCES = {
@@ -1515,6 +1702,7 @@ SOURCES = {
     "br_dou": (br_dou, "Brazil", "Diário Oficial da União, Seção 1"),
     "ar_boletin": (ar_boletin, "Argentina", "Boletín Oficial de la República Argentina, Primera Sección"),
     "pe_peruano": (pe_peruano, "Peru", "Diario Oficial El Peruano, Normas Legales"),
+    "bo_gaceta": (bo_gaceta, "Bolivia", "Gaceta Oficial del Estado Plurinacional de Bolivia"),
     "eu_official_journal": (eu_official_journal, "European Union", "Official Journal of the European Union"),
     "es_boe": (es_boe, "Spain", "Boletín Oficial del Estado"),
     "fr_jorf": (fr_jorf, "France", "Journal officiel de la République française"),
@@ -1536,4 +1724,9 @@ SOURCES = {
     "jp_laws": (jp_laws, "Japan", "e-Gov law database (laws and orders by date of promulgation)"),
     "za_gov_documents": (za_gov_documents, "South Africa", "Government Gazette notices and government documents (gov.za)"),
     "ke_gazette": (ke_gazette, "Kenya", "Kenya Gazette"),
+    "tz_gazette": (tz_gazette, "Tanzania", "Gazette of the United Republic of Tanzania"),
+    "ug_gazette": (ug_gazette, "Uganda", "The Uganda Gazette"),
+    "na_gazette": (na_gazette, "Namibia", "Government Gazette of the Republic of Namibia"),
+    "il_laws": (il_laws, "Israel", "Laws of the State of Israel in the Knesset's legislation database (by date of first publication)"),
+    "hu_kozlony": (hu_kozlony, "Hungary", "Magyar Közlöny and the journals published with it"),
 }

@@ -80,7 +80,7 @@ A mark is a hint that a person should look at a record. Marks are made only from
 
 ## Sources in this version
 
-There are 27 sources from 26 governments. Brazil is listed and holds no records, because its site refuses automated readers.
+There are 33 sources from 32 governments. Brazil is listed and holds no records, because its site refuses automated readers. The six sources added in version 0.5.0 have passed the offline checks and have not yet been run on the real services.
 
 | Name | Government | What is read, on the government's own official service | How far back the service answered in tests |
 |---|---|---|---|
@@ -111,6 +111,12 @@ There are 27 sources from 26 governments. Brazil is listed and holds no records,
 | `jp_laws` | Japan | The e-Gov law database, laws.e-gov.go.jp: laws and orders by date of promulgation | 1950 was tested, and the database holds older laws. See the limits below. |
 | `za_gov_documents` | South Africa | Government Gazette notices and other government documents, from the list on gov.za | November 2022 was tested. The list has about 65,000 documents. |
 | `ke_gazette` | Kenya | Kenya Gazette, from the lists of issues on Kenya Law (new.kenyalaw.org). The lists name whole issues, not the notices inside them. | 1975 was tested |
+| `tz_gazette` | Tanzania | Gazette of the United Republic of Tanzania, from the lists of issues on TanzLII (tanzlii.org), which the Judiciary of Tanzania and the Office of the Attorney General operate. The lists name whole issues. | added in version 0.5.0; not yet run on the real service |
+| `ug_gazette` | Uganda | The Uganda Gazette, from the lists of issues on ULII (ulii.org), a project of the Law Reporting Committee of the Judiciary of Uganda. The lists name whole issues. | added in version 0.5.0; not yet run on the real service |
+| `na_gazette` | Namibia | Government Gazette of the Republic of Namibia, from the lists of issues on NamibLII (namiblii.org), a project of the Law Reform and Development Commission of the Ministry of Justice. The lists name whole issues. | added in version 0.5.0; not yet run on the real service; the list for 1990 holds 134 issues |
+| `il_laws` | Israel | Laws of the State of Israel in the Knesset's open data service (knesset.gov.il), each under the date it was first published. A law that only amends another law is not listed on its own. | added in version 0.5.0; not yet run on the real service; the list holds 2,025 laws, the oldest of 1849 |
+| `hu_kozlony` | Hungary | Magyar Közlöny and the journals published with it, from the lists of issues by month on magyarkozlony.hu. The lists name whole issues. | added in version 0.5.0; not yet run on the real service; June 2008 has a list, June 1995 has none |
+| `bo_gaceta` | Bolivia | Gaceta Oficial del Estado Plurinacional de Bolivia, from the list of regular issues on gacetaoficialdebolivia.gob.bo, with each law and decree as the page of its issue names it. | added in version 0.5.0; not yet run on the real service |
 
 The last column says what tests in December 2026 showed. It is not a promise about the service. How far the collection itself has reached is in `data/STATUS.md`.
 
@@ -120,7 +126,7 @@ The workflow **Collect official gazette indexes** gives each source its own job,
 
 - The walk back stops at the month named in `requests/backfill.txt`. That file can name another month for one source.
 - A source also stops by itself when its service says it has nothing older, or after a number of months in a row with no issue at all. The usual number is six. It is larger for a source that is asked once for a whole month or year, so that such a source looks across gaps such as war years.
-- Ten sources are asked for a whole range of dates in one question, which needs far fewer requests than asking date by date: the European Union, Switzerland, Luxembourg, The Gazette, Russia, Japan, Sweden, South Africa, Croatia and Peru.
+- Thirteen sources are asked for a whole range of dates in one question, which needs far fewer requests than asking date by date: the European Union, Switzerland, Luxembourg, The Gazette, Russia, Japan, Sweden, South Africa, Croatia, Peru, Israel, Hungary and Bolivia.
 - France, Austria and Germany offer older years as one large file or one long list. A job takes that in once, before it walks back.
 - Some services list an act days or weeks after its date. A date of such a source is asked for again on every run until enough days have passed (`DAYS_TO_SETTLE` in `sgore/sources.py`), so that acts listed late are not missed.
 - Once this workflow is on the main branch, GitHub starts it four times a day by itself. To stop that, delete the two `schedule` lines in `.github/workflows/collect.yml`.
