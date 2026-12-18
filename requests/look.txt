@@ -1,0 +1,9 @@
+# What official services answer. See tools/look.py. Changing this file on a claude/ branch starts a look.
+# December 12, 2026, eighteenth look: Bolivia's list of issues and the page of one issue, and whether Panama's search answers a plain question.
+
+https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13 | head=0 | find=Edici&oacute;n: 2140NEC.{0,900};;Edición: 2140NEC.{0,900};;2140NEC</a>.{0,900} | count=/edicions/view/ | distinct=\d{4}-\d{2}-\d{2}
+https://www.gacetaoficialdebolivia.gob.bo/edicions/buscarEspeciales/13/page:300 | head=0 | count=/edicions/view/ | distinct=\d{4}-\d{2}-\d{2} | find=page:\d+"[^>]*>[^<]*<
+https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2140NEC | head=0 | find=Fecha de Publicaci[^<]{0,40};;<h6><b>[^<]{0,120}</b></h6>.{0,700} | count=<h6><b>
+https://www.gacetaoficialdebolivia.gob.bo/edicions/view/2130NEC | head=0 | find=Fecha de Publicaci[^<]{0,40};;<h6><b>[^<]{0,120}</b></h6>.{0,500} | count=<h6><b>
+
+https://www.gacetaoficial.gob.pa/buscar?fecha_inicio=2026-12-10&fecha_fin=2026-12-10 | head=300 | links=storage/gacetas

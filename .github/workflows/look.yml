@@ -1,0 +1,33 @@
+name: Look at official services
+
+# Prints what the addresses listed in requests/look.txt answer, for whoever writes a reader for a
+# new source. It reads each site's robots.txt first and writes nothing to the repository.
+# Read the result in the log of the run. See tools/look.py for the options.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "requests/look.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Only the code is fetched here, not the collection, which is large.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            sgore
+            tools
+            requests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Look
+        run: python tools/look.py requests/look.txt
